@@ -8,9 +8,24 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
-    runs-on: macos-15
+    # macOS 26 runners default to Xcode 26; the app needs Swift 6.2 or later.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: macos-26
+          - arch: x86_64
+            runner: macos-26-intel
+    runs-on: ${{ matrix.runner }}
+    env:
+      ARCH: ${{ matrix.arch }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -27,6 +42,9 @@ jobs:
 
       - name: Helper unit tests
         run: dist/VYRO.app/Contents/Resources/python/bin/python3 -I -B -m unittest discover -s Helper/tests -v
+
+      - name: Disk image
+        run: ./scripts/make-dmg.sh
 
       - name: Lock file matches requirements
         run: |
