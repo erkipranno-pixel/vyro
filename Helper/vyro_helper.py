@@ -39,6 +39,8 @@ KEYBOARD_IDLE_SECONDS = 15
 MAX_STEP = 0.025
 MAX_STEPS = 12
 MAX_TEXT = 2000
+# How long to wait for the owner to approve pairing on the phone.
+PAIRING_SECONDS = 120
 # macOS socket option that ties a socket to one network interface (netinet6/in6.h).
 IPV6_BOUND_IF = 125
 
@@ -70,6 +72,19 @@ def usable_wireless(devices):
             if d.get("authState", {}).get("rawCase") == "authenticated"
             and d.get("connectionState", {}).get("rawCase") in ("available", "connected")
             and d.get("udid")]
+
+
+def is_paired(device):
+    return (device.get("authState") or {}).get("rawCase") == "authenticated"
+
+
+def cabled_phone(devices, usb_serials, wanted=None):
+    """The phone to pair: only ever one on this Mac's cable, never one merely nearby."""
+    cabled = {normalize_udid(s) for s in usb_serials}
+    if wanted:
+        cabled &= {normalize_udid(wanted)}
+    found = [d for d in devices if d.get("udid") and normalize_udid(d["udid"]) in cabled]
+    return found[0] if len(found) == 1 else None
 
 
 def split_by_trust(devices, trusted):
@@ -553,6 +568,65 @@ async def wireless():
 
 
 # ---------------------------------------------------------------------------
+# Pairing for Wi-Fi
+
+
+def ask_macos_to_pair(udid):
+    """Blocks while macOS pairs with the phone and its owner approves. Returns an error or None."""
+    from pymobiledevice3.remote import native_tunnel as native
+
+    xpc = native._libxpc()
+    session = native._RemotePairingSession(xpc)
+    try:
+        session.browse(udid)
+        session._REPLY_TIMEOUT = PAIRING_SECONDS  # Someone has to pick up the phone and approve.
+        reply = session._request(
+            session._device_conn, b"RemotePairing.InitiatePairingCommand",
+            lambda body: xpc.dictionary_set_bool(body, b"requireNonInteractive", False))
+        log("pairing: macOS answered " + ("with an error" if xpc.dictionary_get_value(reply, b"error") else "ok"))
+        error = xpc.dictionary_get_value(reply, b"error")
+        if not error or xpc.dictionary_get_int64(error, b"code") == native._REMOTEPAIRING_ALREADY_PAIRED:
+            return None
+        info = xpc.dictionary_get_value(error, b"userInfo")
+        text = xpc.dictionary_get_string(info, b"NSLocalizedDescription") if info else None
+        return (text or b"macOS could not pair with the iPhone").decode(errors="replace")[:160]
+    finally:
+        session.close()
+
+
+async def pair(wanted):
+    """Pairs the cabled phone with this Mac, so macOS can reach it over Wi-Fi later."""
+    from pymobiledevice3.remote.native_tunnel import browse_native_devices
+    from pymobiledevice3.usbmux import list_devices
+
+    report("wait", "Looking for your iPhone on the cable…")
+    serials = [d.serial for d in await list_devices() if d.is_usb]
+    if not serials:
+        report("failed", "Connect your iPhone with a cable and unlock it.")
+        return 0
+    device = cabled_phone(await browse_native_devices(), serials, wanted)
+    if device is None:
+        report("failed", "macOS isn’t offering this iPhone for pairing. Unlock it, reconnect the cable and try again.")
+        return 0
+    if not is_paired(device):
+        report("approve", "Unlock the iPhone and approve the pairing request on its screen.")
+        error = await asyncio.to_thread(ask_macos_to_pair, device["udid"])
+        if error:
+            report("failed", error)
+            return 0
+        # Trust what macOS now lists, not just its answer.
+        for _ in range(5):
+            device = cabled_phone(await browse_native_devices(), serials, device["udid"]) or device
+            if is_paired(device):
+                break
+        else:
+            report("failed", "The iPhone was not paired. Try again and approve it on the phone.")
+            return 0
+    report("paired", "", devices=[describe(device)])
+    return 0
+
+
+# ---------------------------------------------------------------------------
 
 
 def open_private_log():
@@ -571,6 +645,8 @@ def argument(name):
 
 
 def main():
+    if "--pair" in sys.argv:
+        return pair(argument("--device"))
     if "--wireless" in sys.argv:
         return wireless()
     return wired(argument("--device"))
@@ -581,7 +657,7 @@ if __name__ == "__main__":
         sys.exit("VYRO's helper needs Python 3.11 or newer")
     if not sys.stderr.isatty():
         sys.stderr = open_private_log()
-        log(f"--- helper started {'wireless' if '--wireless' in sys.argv else 'usb'}")
+        log(f"--- helper started {'pairing' if '--pair' in sys.argv else 'wireless' if '--wireless' in sys.argv else 'usb'}")
     if DEBUG:
         import atexit
 

@@ -37,6 +37,25 @@ class Trust(unittest.TestCase):
         self.assertEqual(h.describe({"udid": "X"})["name"], "iPhone")
 
 
+class Pairing(unittest.TestCase):
+    def test_only_the_cabled_phone_can_be_paired(self):
+        near, cabled = device("AA-1", auth="unpaired"), device("BB-2", auth="unpaired")
+        self.assertIs(h.cabled_phone([near, cabled], ["BB2"]), cabled)
+        self.assertIsNone(h.cabled_phone([near], ["BB2"]))
+        self.assertIsNone(h.cabled_phone([near, cabled], []))
+
+    def test_never_guesses_between_two_cabled_phones(self):
+        phones = [device("A"), device("B")]
+        self.assertIsNone(h.cabled_phone(phones, ["A", "B"]))
+        self.assertIs(h.cabled_phone(phones, ["A", "B"], "b"), phones[1])
+        self.assertIsNone(h.cabled_phone(phones, ["A"], "B"))
+
+    def test_pairing_state(self):
+        self.assertTrue(h.is_paired(device("A")))
+        self.assertFalse(h.is_paired(device("A", auth="unpaired")))
+        self.assertFalse(h.is_paired({"udid": "A"}))
+
+
 class Validation(unittest.TestCase):
     def test_touch_is_clamped_and_checked(self):
         self.assertEqual(h.validate({"do": "touch", "phase": "down", "x": 2, "y": -1}),
