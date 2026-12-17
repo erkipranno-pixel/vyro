@@ -609,8 +609,12 @@ async def pair(wanted):
         report("failed", "macOS isn’t offering this iPhone for pairing. Unlock it, reconnect the cable and try again.")
         return 0
     if not is_paired(device):
-        report("approve", "Unlock the iPhone and approve the pairing request on its screen.")
-        error = await asyncio.to_thread(ask_macos_to_pair, device["udid"])
+        report("approve", "Unlock the iPhone, tap Trust, and enter its passcode.")
+        try:
+            error = await asyncio.to_thread(ask_macos_to_pair, device["udid"])
+        except Exception as problem:  # Mostly nobody answering the phone in time.
+            log(f"pairing: {type(problem).__name__} {problem}")
+            error = "No answer from the iPhone. Unlock it, try again, and tap Trust when it asks."
         if error:
             report("failed", error)
             return 0
@@ -620,7 +624,7 @@ async def pair(wanted):
             if is_paired(device):
                 break
         else:
-            report("failed", "The iPhone was not paired. Try again and approve it on the phone.")
+            report("failed", "The iPhone was not paired. Try again and tap Trust on the phone.")
             return 0
     report("paired", "", devices=[describe(device)])
     return 0
