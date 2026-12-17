@@ -1,0 +1,33 @@
+name: Bug report
+description: Something in VYRO doesn't work as expected
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: "Please don't report security problems here; see SECURITY.md."
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: dropdown
+    id: link
+    attributes:
+      label: Connection
+      options: [USB cable, Wi-Fi, Both]
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: VYRO, macOS and iOS versions, and Mac type (Apple silicon or Intel)
+      placeholder: VYRO 1.0.0, macOS 27.2, iOS 27.1, Apple silicon
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Helper log
+      description: From ~/Library/Logs/VYRO/helper.log. Check it for anything private before pasting.
+      render: text

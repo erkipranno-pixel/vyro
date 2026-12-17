@@ -1,0 +1,105 @@
+name: Release
+
+# Builds signed disk images for Apple silicon and Intel when a version tag is pushed,
+# and drafts a GitHub release with checksums and build-provenance attestations.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - arch: arm64
+            runner: macos-15
+          - arch: x86_64
+            runner: macos-15-intel
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      id-token: write      # build-provenance attestations
+      attestations: write
+    env:
+      ARCH: ${{ matrix.arch }}
+      BUILD_NUMBER: ${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Version from tag
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          [[ "$version" == "$(cat VERSION)" ]] || { echo "Tag $GITHUB_REF_NAME does not match VERSION $(cat VERSION)"; exit 1; }
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          owner=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9\n' '-')
+          echo "BUNDLE_ID=io.github.${owner}.vyro" >> "$GITHUB_ENV"
+
+      - name: Import Developer ID certificate (if configured)
+        env:
+          MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+        run: |
+          if [[ -z "$MACOS_CERT_P12" ]]; then
+            echo "No Developer ID configured: building ad-hoc signed."
+            echo "SIGN_IDENTITY=-" >> "$GITHUB_ENV"
+            exit 0
+          fi
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          keychain_password=$(openssl rand -base64 24)
+          security create-keychain -p "$keychain_password" "$keychain"
+          security set-keychain-settings -lut 3600 "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          echo "$MACOS_CERT_P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -k "$keychain" -P "$MACOS_CERT_PASSWORD" -T /usr/bin/codesign
+          rm -f "$RUNNER_TEMP/cert.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$keychain_password" "$keychain" >/dev/null
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          identity=$(security find-identity -v -p codesigning "$keychain" | grep -o '"Developer ID Application: [^"]*"' | head -1 | tr -d '"')
+          echo "SIGN_IDENTITY=$identity" >> "$GITHUB_ENV"
+
+      - name: Build
+        run: ./scripts/build.sh
+
+      - name: Test
+        run: dist/VYRO.app/Contents/Resources/python/bin/python3 -I -B -m unittest discover -s Helper/tests
+
+      - name: Disk image (notarized if configured)
+        env:
+          NOTARY_APPLE_ID: ${{ secrets.NOTARY_APPLE_ID }}
+          NOTARY_TEAM_ID: ${{ secrets.NOTARY_TEAM_ID }}
+          NOTARY_PASSWORD: ${{ secrets.NOTARY_PASSWORD }}
+        run: ./scripts/make-dmg.sh
+
+      - uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: dist/*.dmg
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vyro-${{ matrix.arch }}
+          path: |
+            dist/*.dmg
+            dist/*.sha256
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - name: Draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat out/*.sha256 > out/SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" out/*.dmg out/SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" --draft --title "VYRO ${GITHUB_REF_NAME#v}" --generate-notes

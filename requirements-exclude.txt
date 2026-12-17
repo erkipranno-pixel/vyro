@@ -1,0 +1,59 @@
+# Packages pymobiledevice3 depends on that VYRO leaves out of the app.
+# scripts/lock-deps.py drops them from requirements.lock; scripts/unused-packages.py --check
+# confirms nothing VYRO can reach imports them when a module loads.
+
+# States no license, so it can't be redistributed. Only pymobiledevice3's crash-report CLI uses it.
+symbolicator-server
+
+# Only used by pymobiledevice3's interactive Python shell, which VYRO never opens.
+ipython
+jedi
+parso
+traitlets
+matplotlib-inline
+executing
+asttokens
+stack-data
+pure-eval
+pexpect
+ptyprocess
+ipython-pygments-lexers
+
+# Only used by the Web Inspector screencast.
+pillow
+
+# Never imported from VYRO's helper by any path (scripts/unused-packages.py).
+pykdebugparser
+pydantic-core
+pydantic
+dataclass-wizard
+fastapi
+anyio
+typer
+construct
+uvicorn
+asgiwebdav
+starlette
+tzdata
+opentelemetry-api
+pycrashreport
+pygnuutils
+apple-symbols
+python-pcapng
+h11
+asgiref
+wsproto
+pyiosbackup
+bpylist2
+python-dotenv
+typing-inspection
+aiofiles
+xmltodict
+annotated-types
+termcolor
+shellingham
+typer-injector
+ansilogs
+asgimiddlewarestaticfile
+daemonize
+annotated-doc

@@ -1,0 +1,33 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Cache Python runtime
+        uses: actions/cache@v4
+        with:
+          path: build/cache
+          key: python-${{ runner.arch }}-${{ hashFiles('scripts/fetch-python.sh') }}
+
+      - name: Build app (ad-hoc signed)
+        run: ./scripts/build.sh
+
+      - name: Helper unit tests
+        run: dist/VYRO.app/Contents/Resources/python/bin/python3 -I -B -m unittest discover -s Helper/tests -v
+
+      - name: Lock file matches requirements
+        run: |
+          grep -q "^pymobiledevice3==$(sed 's/.*==//' requirements.txt) " requirements.lock

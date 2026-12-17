@@ -1,0 +1,12 @@
+# Changelog
+
+## 1.0.0
+
+First public release.
+
+- iPhone screen and sound over USB; control with mouse, trackpad and keyboard (iOS 27+).
+- Wi-Fi mirroring, sound and control, switching automatically with the cable.
+- Trusted devices: VYRO only connects over Wi-Fi to phones you approve, and verifies their ID.
+- Video listener bound to the encrypted tunnel, accepting only the phone's packets.
+- Self-contained app with a checksum-pinned Python runtime and hash-pinned packages.
+- New name and icon.

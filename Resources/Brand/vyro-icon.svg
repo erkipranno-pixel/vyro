@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1A1F3D"/>
+      <stop offset="1" stop-color="#070914"/>
+    </linearGradient>
+    <linearGradient id="ink" x1="0.15" y1="0" x2="0.55" y2="1">
+      <stop offset="0" stop-color="#5CE1FF"/>
+      <stop offset="1" stop-color="#7A5CFF"/>
+    </linearGradient>
+    <linearGradient id="ghost" x1="0.85" y1="0" x2="0.45" y2="1">
+      <stop offset="0" stop-color="#5CE1FF" stop-opacity="0.95"/>
+      <stop offset="1" stop-color="#7A5CFF" stop-opacity="0.95"/>
+    </linearGradient>
+    <linearGradient id="axis" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0"/>
+      <stop offset="0.55" stop-color="#FFFFFF" stop-opacity="0.16"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.62" r="0.5">
+      <stop offset="0" stop-color="#6E6BFF" stop-opacity="0.45"/>
+      <stop offset="1" stop-color="#6E6BFF" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.18"/>
+      <stop offset="0.3" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#bg)"/>
+  <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#glow)"/>
+  <rect x="101.5" y="101.5" width="821" height="821" rx="184.5" fill="none" stroke="url(#rim)" stroke-width="3"/>
+  <!-- Mirror axis -->
+  <rect x="510" y="250" width="4" height="520" fill="url(#axis)"/>
+  <!-- Reflection: the right half of the V, as glass -->
+  <g transform="translate(605 513) rotate(-64.5)">
+    <rect x="-272" y="-56" width="544" height="112" rx="56" fill="url(#ghost)" fill-opacity="0.16" stroke="url(#ghost)" stroke-width="16"/>
+  </g>
+  <!-- Solid left half -->
+  <line x1="326" y1="318" x2="512" y2="708" stroke="url(#ink)" stroke-width="128" stroke-linecap="round"/>
+</svg>

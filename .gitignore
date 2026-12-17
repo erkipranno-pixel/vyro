@@ -1,0 +1,13 @@
+# Build output and caches
+/build/
+/dist/
+__pycache__/
+*.pyc
+.DS_Store
+
+# Never commit signing material or secrets
+*.p12
+*.cer
+*.mobileprovision
+*.keychain*
+.env
