@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.1.0-beta.4
 
 - Android sound adapts to uneven connections, so there are fewer clicks and gaps.
 - First tests on real Android phones (Samsung Galaxy A16 5G and Xiaomi 14, both Android 15): screen, control and
