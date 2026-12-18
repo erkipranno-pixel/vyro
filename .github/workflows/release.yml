@@ -102,5 +102,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cat out/*.sha256 > out/SHA256SUMS.txt
-          gh release create "$GITHUB_REF_NAME" out/*.dmg out/SHA256SUMS.txt \
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "$GITHUB_REF_NAME is already released; leaving it as it is."
+            exit 0
+          fi
+          prerelease=()
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then prerelease=(--prerelease); fi  # e.g. v1.1.0-beta.1
+          gh release create "$GITHUB_REF_NAME" out/*.dmg out/SHA256SUMS.txt "${prerelease[@]}" \
             --repo "$GITHUB_REPOSITORY" --draft --title "VYRO ${GITHUB_REF_NAME#v}" --generate-notes
