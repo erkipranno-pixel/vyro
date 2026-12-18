@@ -234,7 +234,7 @@ nonisolated final class AndroidSession: @unchecked Sendable {
     // MARK: Input
 
     func touch(_ action: UInt8, _ point: CGPoint) {
-        let size = lock.withLock { size }
+        let size = lock.withLock { self.size }
         guard size.width > 0 else { return }
         send(AndroidMessage.touch(action, point, size))
     }
