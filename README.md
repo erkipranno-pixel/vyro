@@ -105,6 +105,11 @@ instead of the phone.
    **USB debugging** in **Settings → System → Developer options**. Names differ a little between brands.
 3. Connect the phone with a cable, unlock it, and tap **Allow** when it asks about USB debugging.
 
+**Xiaomi, Redmi or POCO:** if you see the screen but clicks do nothing, also turn on **USB debugging (Security
+settings)** in Developer options, then reconnect. The phone may ask you to sign in to a Xiaomi account first.
+
+Some phones play alarms and ringtones only on the phone itself, not on the Mac.
+
 To use it **without the cable** (Android 11 or later), put the phone and Mac on the same Wi-Fi:
 
 1. With the phone on the cable and showing in VYRO, choose **Devices → Set Up Wi-Fi…** and click **Continue**.

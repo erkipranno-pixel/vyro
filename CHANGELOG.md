@@ -3,7 +3,9 @@
 ## Unreleased
 
 - Android sound adapts to uneven connections, so there are fewer clicks and gaps.
-- First test on a real Android phone (Samsung Galaxy A16 5G, Android 15): screen, control and sound work.
+- First tests on real Android phones (Samsung Galaxy A16 5G and Xiaomi 14, both Android 15): screen, control and
+  sound work.
+- The README explains the extra setting that Xiaomi phones can need.
 
 ## 1.1.0-beta.3
 
