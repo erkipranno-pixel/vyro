@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Sound from Android phones** (Android 11 or later), with the same mute switch (⌘M) as iPhone.
+
 ## 1.1.0-beta.1
 
 A test version.

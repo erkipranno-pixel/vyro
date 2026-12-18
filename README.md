@@ -96,7 +96,8 @@ VYRO then finds the phone by itself. Use the **Devices** menu to turn Wi-Fi off 
 
 ### Use an Android phone (cable only, new)
 
-This needs Android 5 or later. Sound and Wi-Fi aren't supported for Android yet.
+This needs Android 5 or later, and Android 11 or later for sound. While connected, the sound plays on your Mac
+instead of the phone. Wi-Fi isn't supported for Android yet.
 
 1. In VYRO, choose **Devices → Use an Android Phone…**. VYRO needs Google's `adb` tool, so it asks you to accept
    Google's licence, then downloads the tool from Google and checks it.

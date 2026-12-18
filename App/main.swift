@@ -143,6 +143,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         android?.stop()
         controller.stop()
         mirror.stop()
+        android?.waitUntilStopped()
         androidFinder.quit()
     }
 
@@ -254,7 +255,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         show("Connecting to your Android phone…\n\nKeep it unlocked.")
         let connection = UUID()  // Ignores late messages from a connection already replaced.
         androidConnection = connection
-        let session = AndroidSession(serial: phone.serial, renderer: wifi.renderer) { [unowned self] name in
+        let session = AndroidSession(serial: phone.serial, renderer: wifi.renderer,
+                                     muted: muted) { [unowned self] name in
             guard let android, androidConnection == connection else { return }
             window.title = name
             controller.inputEnabled = controlOn
@@ -473,7 +475,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         case #selector(toggleControl): item.state = controlOn ? .on : .off
         case #selector(toggleMute):
             item.state = muted ? .on : .off
-            return android == nil && (audioAllowed || wireless)
+            return android != nil || audioAllowed || wireless
         case #selector(toggleOnTop): item.state = window.level == .floating ? .on : .off
         case #selector(toggleWireless): item.state = trust.wirelessEnabled ? .on : .off
         default: break
@@ -587,6 +589,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         muted.toggle()
         mirror.setMuted(muted)
         controller.setMuted(muted)
+        android?.setMuted(muted)  // Also while it is still connecting.
     }
 
     @objc private func toggleOnTop() {

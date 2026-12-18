@@ -37,4 +37,16 @@ expect(AndroidMessage.key(4).count == 28 && AndroidMessage.key(4)[15] == 1, "a k
 expect(AndroidMessage.text("Hi") == [1, 0, 0, 0, 2, 72, 105], "text has its length first")
 expect(AndroidMessage.text(String(repeating: "x", count: 900)).count == 305, "long text is cut")
 expect(AndroidMessage.code(forUsage: 0x28) == 66 && AndroidMessage.code(forUsage: 1) == nil, "special keys map to Android's")
+// Plays silence, muted, so the test makes no noise. A Mac without sound hardware skips it.
+if let sound = AndroidSound(muted: true) {
+    let packet = [UInt8](repeating: 0, count: 4096)
+    for _ in 0..<200 { sound.play(packet) }  // Four seconds of sound at once.
+    expect(sound.delay <= 150, "a burst of sound doesn't build up a delay")
+    usleep(700_000)
+    expect(sound.delay == 0, "waiting sound is played and released")
+    sound.play([1, 2, 3])
+    expect(sound.delay == 0, "a broken piece of sound is ignored")
+} else {
+    print("skip   no sound output here")
+}
 exit(failures == 0 ? 0 : 1)

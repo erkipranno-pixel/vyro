@@ -1,0 +1,96 @@
+// Plays the sound an Android phone sends: plain 16-bit stereo at 48 kHz.
+import AudioToolbox
+import Foundation
+
+/// Feeds the Mac's current output device, keeping the delay short.
+nonisolated final class AndroidSound: @unchecked Sendable {
+    /// Waiting sound beyond this is skipped: the phone's clock runs a little faster than the Mac's,
+    /// or the cable stalled and then caught up.
+    static let most = 48_000 * 4 * 150 / 1000
+    /// Silence added when nothing is waiting, so small delays on the cable aren't heard as clicks.
+    static let cushion = 48_000 * 4 * 40 / 1000
+
+    /// If this much is always waiting, the delay is longer than it needs to be, so a little is skipped.
+    static let enough = 48_000 * 4 * 50 / 1000
+
+    private let lock = NSLock()
+    private var queue: AudioQueueRef?
+    private var waiting = 0  // Bytes given to macOS and not played yet.
+    private var leastWaiting = Int.max, pieces = 0
+    private var gaps = 0, skipped = 0, loudest = 0, received = 0
+    private let debug = ProcessInfo.processInfo.environment["VYRO_DEBUG"] == "1"
+
+    init?(muted: Bool) {
+        var format = AudioStreamBasicDescription(
+            mSampleRate: 48_000, mFormatID: kAudioFormatLinearPCM,
+            mFormatFlags: kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked,
+            mBytesPerPacket: 4, mFramesPerPacket: 1, mBytesPerFrame: 4, mChannelsPerFrame: 2,
+            mBitsPerChannel: 16, mReserved: 0)
+        let played = DispatchQueue(label: "VYRO.android.sound", qos: .userInteractive)
+        let status = AudioQueueNewOutputWithDispatchQueue(&queue, &format, 0, played) { [weak self] queue, buffer in
+            let size = Int(buffer.pointee.mAudioDataByteSize)
+            AudioQueueFreeBuffer(queue, buffer)
+            if let self { self.lock.withLock { self.waiting -= size } }
+        }
+        guard status == noErr, let queue else { return nil }
+        setMuted(muted)
+        guard AudioQueueStart(queue, nil) == noErr else { return nil }  // deinit cleans up.
+    }
+
+    deinit { if let queue { AudioQueueDispose(queue, true) } }
+
+    func setMuted(_ muted: Bool) {
+        if let queue { AudioQueueSetParameter(queue, kAudioQueueParam_Volume, muted ? 0 : 1) }
+    }
+
+    func play(_ sound: [UInt8]) {
+        let usable = sound.count & ~3  // Whole stereo samples.
+        guard usable > 0 else { return }
+        if debug { note(sound) }
+        let now = lock.withLock { waiting }
+        guard now + usable <= Self.most else { skipped += 1; return }
+        leastWaiting = min(leastWaiting, now)
+        pieces += 1
+        if pieces == 50 {  // About a second.
+            let spare = leastWaiting > Self.enough
+            leastWaiting = .max
+            pieces = 0
+            if spare { skipped += 1; return }
+        }
+        if now == 0 {
+            gaps += 1
+            add([UInt8](repeating: 0, count: Self.cushion)[...])
+        }
+        add(sound[..<usable])
+    }
+
+    /// Milliseconds of sound waiting to be played.
+    var delay: Int { lock.withLock { waiting } / 192 }
+
+    private func add(_ bytes: ArraySlice<UInt8>) {
+        var buffer: AudioQueueBufferRef?
+        guard let queue, AudioQueueAllocateBuffer(queue, UInt32(bytes.count), &buffer) == noErr, let buffer else { return }
+        bytes.withUnsafeBytes { buffer.pointee.mAudioData.copyMemory(from: $0.baseAddress!, byteCount: bytes.count) }
+        buffer.pointee.mAudioDataByteSize = UInt32(bytes.count)
+        lock.withLock { waiting += bytes.count }
+        if AudioQueueEnqueueBuffer(queue, buffer, 0, nil) != noErr {
+            lock.withLock { waiting -= bytes.count }
+            AudioQueueFreeBuffer(queue, buffer)
+        }
+    }
+
+    /// For testing: how loud the sound is and how well it keeps up, about every three seconds.
+    private func note(_ sound: [UInt8]) {
+        for i in stride(from: 0, to: sound.count - 1, by: 2) {
+            loudest = max(loudest, abs(Int(Int16(truncatingIfNeeded: Int(sound[i]) | Int(sound[i + 1]) << 8))))
+        }
+        received += sound.count
+        guard received >= 48_000 * 4 * 3 else { return }
+        var volume: Float32 = -1
+        if let queue { AudioQueueGetParameter(queue, kAudioQueueParam_Volume, &volume) }
+        let line = "android sound: loudest \(loudest), volume \(volume), \(delay) ms waiting, \(gaps) gaps, \(skipped) skipped\n"
+        FileHandle.standardError.write(Data(line.utf8))
+        loudest = 0
+        received = 0
+    }
+}

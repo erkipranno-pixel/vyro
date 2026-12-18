@@ -1,8 +1,8 @@
 // Shows and controls an Android phone on the cable. scrcpy's component runs on the phone,
-// with the rights Android gives a computer the owner allowed, and sends H.264 video.
+// with the rights Android gives a computer the owner allowed, and sends H.264 video and plain sound.
 import AVFoundation
 
-/// One connection to one phone: sets it up and reads video on its own thread.
+/// One connection to one phone: sets it up and reads video and sound on their own threads.
 nonisolated final class AndroidSession: @unchecked Sendable {
     static let serverVersion = "5.1"  // The component refuses any other version.
     private let serial: String
@@ -15,22 +15,30 @@ nonisolated final class AndroidSession: @unchecked Sendable {
     private let lock = NSLock()
     private var stopped = false
     private var video: Int32 = -1
+    private var audio: Int32 = -1
     private var control: Int32 = -1
+    private var muted: Bool
+    private var sound: AndroidSound?
+    private let listening = DispatchGroup()
+    private let running = DispatchGroup()
     private var size = CGSize.zero
     private var server: Process?
     private let sending = DispatchQueue(label: "VYRO.android.control")
 
-    init(serial: String, renderer: AVSampleBufferVideoRenderer, onReady: @escaping @MainActor (String) -> Void,
+    init(serial: String, renderer: AVSampleBufferVideoRenderer, muted: Bool, onReady: @escaping @MainActor (String) -> Void,
          onSize: @escaping @MainActor (CGSize) -> Void, onEnd: @escaping @MainActor (String?) -> Void) {
         self.serial = serial
         self.renderer = renderer
+        self.muted = muted
         self.onReady = onReady
         self.onSize = onSize
         self.onEnd = onEnd
     }
 
     func start() {
+        running.enter()
         Thread.detachNewThread { [self] in
+            defer { running.leave() }
             var problem: String?
             do { try run() } catch { problem = error.localizedDescription }
             let wasStopped = lock.withLock { stopped }
@@ -45,17 +53,32 @@ nonisolated final class AndroidSession: @unchecked Sendable {
         lock.withLock {
             stopped = true
             if video >= 0 { shutdown(video, SHUT_RDWR) }  // Wakes the reading thread, which cleans up.
+            if audio >= 0 { shutdown(audio, SHUT_RDWR) }
             if control >= 0 { shutdown(control, SHUT_RDWR) }
         }
     }
 
+    /// For quitting: gives a stopped connection a moment to remove its traces.
+    func waitUntilStopped() { _ = running.wait(timeout: .now() + 3) }
+
+    func setMuted(_ value: Bool) {
+        lock.withLock {
+            muted = value
+            sound?.setMuted(value)
+        }
+    }
+
     private func finish() {
+        lock.withLock { if audio >= 0 { shutdown(audio, SHUT_RDWR) } }
+        listening.wait()
         // After anything still being sent, so a closed socket's number is never reused under it.
         sending.sync {
             lock.withLock {
                 if video >= 0 { close(video) }
+                if audio >= 0 { close(audio) }
                 if control >= 0 { close(control) }
                 video = -1
+                audio = -1
                 control = -1
             }
         }
@@ -90,7 +113,7 @@ nonisolated final class AndroidSession: @unchecked Sendable {
         // The clipboard stays private: only what the user types is sent.
         let task = AndroidTools.process(["-s", serial, "shell", "CLASSPATH=\(onPhone)", "app_process", "/",
                                          "com.genymobile.scrcpy.Server", Self.serverVersion, "scid=\(id)",
-                                         "log_level=warn", "tunnel_forward=true", "audio=false",
+                                         "log_level=warn", "tunnel_forward=true", "audio_codec=raw",
                                          "clipboard_autosync=false", "max_size=1920", "max_fps=60"])
         task.standardOutput = FileHandle.nullDevice
         task.standardError = FileHandle.nullDevice
@@ -108,16 +131,24 @@ nonisolated final class AndroidSession: @unchecked Sendable {
                 usleep(150_000)
             }
         }
+        // The phone expects them in this order.
         guard video >= 0, let second = dial(path) else {
             throw ToolError("The phone didn’t start sending its screen. Unlock it and reconnect the cable.")
         }
-        lock.withLock { control = second }
+        lock.withLock { audio = second }
+        guard let third = dial(path) else { throw ToolError("VYRO couldn’t reach the phone.") }
+        lock.withLock { control = third }
         guard let name = read(64), read(4) == Array("h264".utf8) else {
             throw ToolError("The phone sent something VYRO doesn’t understand.")
         }
         let title = String(decoding: name.prefix { $0 != 0 }, as: UTF8.self)
         let onReady = onReady
         Task { @MainActor in onReady(title.isEmpty ? "Android phone" : title) }
+        listening.enter()
+        Thread.detachNewThread { [self] in
+            readSound()
+            listening.leave()
+        }
         readVideo()
     }
 
@@ -147,10 +178,11 @@ nonisolated final class AndroidSession: @unchecked Sendable {
 
     // MARK: Video
 
-    private func read(_ count: Int) -> [UInt8]? {
+    private func read(_ count: Int, from socket: Int32? = nil) -> [UInt8]? {
+        let socket = socket ?? video
         var bytes = [UInt8](repeating: 0, count: count), done = 0
         while done < count {
-            let got = bytes.withUnsafeMutableBytes { recv(video, $0.baseAddress! + done, count - done, 0) }
+            let got = bytes.withUnsafeMutableBytes { recv(socket, $0.baseAddress! + done, count - done, 0) }
             if got < 0, errno == EINTR { continue }
             if got <= 0 { return nil }
             done += got
@@ -178,6 +210,22 @@ nonisolated final class AndroidSession: @unchecked Sendable {
             guard let format, let sample = makeSample(H264.lengthPrefixed(units), format: format) else { continue }
             if renderer.status == .failed { renderer.flush() }
             renderer.enqueue(sample)
+        }
+    }
+
+    // MARK: Sound
+
+    /// Ends quietly if the phone can't share its sound (Android 10 and earlier); the picture goes on.
+    private func readSound() {
+        let socket = lock.withLock { audio }
+        guard read(4, from: socket) == Array("\0raw".utf8) else { return }
+        lock.withLock { sound = AndroidSound(muted: muted) }
+        defer { lock.withLock { sound = nil } }
+        // Keeps reading even if the Mac can't play it, so the phone is never held up.
+        while let header = read(12, from: socket) {
+            let count = number(header[8..<12])
+            guard count > 0, count <= 1_000_000, let bytes = read(count, from: socket) else { return }
+            lock.withLock { sound }?.play(bytes)
         }
     }
 
