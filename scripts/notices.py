@@ -47,6 +47,7 @@ print("The app bundles the components below. Each package's full license text sh
 print("in `Contents/Resources/python/lib/python3.12/site-packages/<package>.dist-info/`.\n")
 print("| Component | Version | License |\n|---|---|---|")
 print("| CPython (via python-build-standalone) | 3.12.16 | PSF-2.0, plus the licenses of its bundled libraries (OpenSSL, SQLite, libffi, …) |")
+print("| scrcpy server (runs on the Android phone) | 5.1 | Apache-2.0, text in `Contents/Resources/android/LICENSE.txt` |")
 rows = {}
 for dist in metadata.distributions():
     name = dist.metadata["Name"]

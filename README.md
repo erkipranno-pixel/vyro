@@ -16,7 +16,8 @@ same Wi-Fi and VYRO finds it, but only if you've told VYRO it's yours.
 
 It's free and open source, with no accounts or tracking. VYRO goes online only when it needs Apple's
 developer support files to set up control or Wi-Fi: it downloads them from GitHub, and Apple signs
-them for your phone, which sends Apple the phone's hardware identifiers. [Details](PRIVACY.md).
+them for your phone, which sends Apple the phone's hardware identifiers. For Android phones it downloads
+Google's `adb` tool, if you agree. [Details](PRIVACY.md).
 
 **New here? Follow the [step-by-step guide](#step-by-step-guide).**
 
@@ -79,7 +80,7 @@ This needs iOS 27 or later.
 | Change the volume | ⌘= and ⌘- |
 | Mute on the Mac | ⌘M |
 
-To only watch, turn off **iPhone menu → Allow Control from This Mac**.
+To only watch, turn off **Phone menu → Allow Control from This Mac**.
 
 ### 4. Go wireless (optional)
 
@@ -92,6 +93,20 @@ This needs iOS 27 or later, Developer Mode, and the iPhone and Mac on the same W
 Only set up your own iPhone: VYRO will be able to show and control it whenever both are on the same network.
 
 VYRO then finds the phone by itself. Use the **Devices** menu to turn Wi-Fi off or forget a phone.
+
+### Use an Android phone (cable only, new)
+
+This needs Android 5 or later. Sound and Wi-Fi aren't supported for Android yet.
+
+1. In VYRO, choose **Devices → Use an Android Phone…**. VYRO needs Google's `adb` tool, so it asks you to accept
+   Google's licence, then downloads the tool from Google and checks it.
+2. On the phone, open **Settings → About phone** and tap **Build number** seven times. Then turn on
+   **USB debugging** in **Settings → System → Developer options**. Names differ a little between brands.
+3. Connect the phone with a cable, unlock it, and tap **Allow** when it asks about USB debugging.
+
+USB debugging gives a computer you allow wide access to the phone. Only allow your own Mac, and turn it off when
+you don't need it. **Phone → Back (Android)**, or ⌘[, goes back. To delete `adb`, choose
+**Devices → Remove Android Support**.
 
 ### Something not working?
 
@@ -152,7 +167,8 @@ HID events for touches and keys, and the screen and audio stream over Wi-Fi.
 
 VYRO is free software under the [GNU GPL v3 or later](LICENSE). It is built on
 [pymobiledevice3](https://github.com/doronz88/pymobiledevice3) and
-[python-build-standalone](https://github.com/astral-sh/python-build-standalone). Bundled components
+[python-build-standalone](https://github.com/astral-sh/python-build-standalone), with
+[scrcpy](https://github.com/Genymobile/scrcpy)'s phone component for Android. Bundled components
 and their licenses are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 VYRO is not affiliated with or endorsed by Apple Inc. iPhone, Mac and macOS are trademarks of

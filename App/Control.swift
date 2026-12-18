@@ -34,6 +34,8 @@ final class Controller {
     var onUntrusted: (([[String: String]]) -> Void)?
     /// Comma-separated UDIDs of trusted phones, read at each launch.
     var trusted: () -> String = { "" }
+    /// Set while an Android phone is shown: input goes to it instead of the iPhone helper.
+    private(set) var android: AndroidSession?
     private var process: Process?
     private var input: FileHandle?
     private var wanted = false
@@ -50,7 +52,15 @@ final class Controller {
         launch()
     }
 
+    func attach(_ session: AndroidSession) {
+        stop()
+        android = session
+        ready = true
+        refreshStatus()
+    }
+
     func stop() {
+        android = nil
         wanted = false
         ready = false
         try? input?.close()  // The helper exits when its input closes.
@@ -73,13 +83,34 @@ final class Controller {
 
     func touch(_ phase: String, _ point: CGPoint, edge: Int = 0) {
         guard accepting else { return }
+        if let android { return android.touch(phase == "down" ? 0 : phase == "up" ? 1 : 2, point) }
         send(["do": "touch", "phase": phase, "x": Double(point.x), "y": Double(point.y), "edge": edge])
     }
 
-    func type(_ text: String) { if accepting { send(["do": "text", "text": text]) } }
-    func key(_ usages: [Int]) { if accepting { send(["do": "key", "usages": usages]) } }
+    func type(_ text: String) {
+        guard accepting else { return }
+        if let android { return android.send(AndroidMessage.text(text)) }
+        send(["do": "text", "text": text])
+    }
+
+    func key(_ usages: [Int]) {
+        guard accepting else { return }
+        if let android {
+            guard let code = usages.last.flatMap(AndroidMessage.code) else { return }
+            return android.send(AndroidMessage.key(code, shifted: usages.count > 1))
+        }
+        send(["do": "key", "usages": usages])
+    }
+
     func button(_ name: String, count: Int = 1) {
-        if accepting { send(["do": "button", "name": name, "count": count]) }
+        guard accepting else { return }
+        if let android {
+            let codes = ["home": count > 1 ? AndroidMessage.recents : AndroidMessage.home, "back": AndroidMessage.back,
+                         "volume-up": AndroidMessage.volumeUp, "volume-down": AndroidMessage.volumeDown]
+            if let code = codes[name] { android.send(AndroidMessage.key(code)) }
+            return
+        }
+        send(["do": "button", "name": name, "count": count])
     }
 
     private func send(_ command: [String: Any]) {

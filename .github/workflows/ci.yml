@@ -40,6 +40,9 @@ jobs:
       - name: Build app (ad-hoc signed)
         run: ./scripts/build.sh
 
+      - name: App unit tests
+        run: ./scripts/test-app.sh
+
       - name: Helper unit tests
         run: dist/VYRO.app/Contents/Resources/python/bin/python3 -I -B -m unittest discover -s Helper/tests -v
 

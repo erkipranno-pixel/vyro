@@ -12,7 +12,7 @@ import CoreMedia
 nonisolated final class WirelessVideo: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     let layer: AVSampleBufferDisplayLayer
     /// Takes frames from any thread, unlike the layer itself.
-    private let renderer: AVSampleBufferVideoRenderer
+    let renderer: AVSampleBufferVideoRenderer
     /// The picture's size as shown, on the main thread, whenever it changes.
     var onSize: (@MainActor (CGSize, Int) -> Void)?
     /// The feed ended; on the main thread.
@@ -150,30 +150,6 @@ nonisolated final class WirelessVideo: NSObject, URLSessionDataDelegate, @unchec
         return format
     }
 
-    private func makeSample(_ bytes: [UInt8], format: CMVideoFormatDescription) -> CMSampleBuffer? {
-        var block: CMBlockBuffer?
-        guard CMBlockBufferCreateWithMemoryBlock(
-                allocator: nil, memoryBlock: nil, blockLength: bytes.count, blockAllocator: nil,
-                customBlockSource: nil, offsetToData: 0, dataLength: bytes.count, flags: 0,
-                blockBufferOut: &block) == noErr, let block,
-              CMBlockBufferReplaceDataBytes(with: bytes, blockBuffer: block, offsetIntoDestination: 0,
-                                            dataLength: bytes.count) == noErr else { return nil }
-        var sample: CMSampleBuffer?
-        var size = bytes.count
-        guard CMSampleBufferCreateReady(
-                allocator: nil, dataBuffer: block, formatDescription: format, sampleCount: 1,
-                sampleTimingEntryCount: 0, sampleTimingArray: nil, sampleSizeEntryCount: 1,
-                sampleSizeArray: &size, sampleBufferOut: &sample) == noErr, let sample else { return nil }
-        // No clock: show each frame as soon as it is decoded.
-        if let attachments = CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: true),
-           CFArrayGetCount(attachments) > 0 {
-            let first = unsafeBitCast(CFArrayGetValueAtIndex(attachments, 0), to: CFMutableDictionary.self)
-            CFDictionarySetValue(first, Unmanaged.passUnretained(kCMSampleAttachmentKey_DisplayImmediately).toOpaque(),
-                                 Unmanaged.passUnretained(kCFBooleanTrue).toOpaque())
-        }
-        return sample
-    }
-
     private func reportSize() {
         guard let format else { return }
         let encoded = CMVideoFormatDescriptionGetDimensions(format)
@@ -185,4 +161,29 @@ nonisolated final class WirelessVideo: NSObject, URLSessionDataDelegate, @unchec
         let onSize = onSize, rotation = rotation
         Task { @MainActor in onSize?(size, rotation) }
     }
+}
+
+/// One compressed frame, marked to be shown as soon as it is decoded.
+nonisolated func makeSample(_ bytes: [UInt8], format: CMVideoFormatDescription) -> CMSampleBuffer? {
+    var block: CMBlockBuffer?
+    guard CMBlockBufferCreateWithMemoryBlock(
+            allocator: nil, memoryBlock: nil, blockLength: bytes.count, blockAllocator: nil,
+            customBlockSource: nil, offsetToData: 0, dataLength: bytes.count, flags: 0,
+            blockBufferOut: &block) == noErr, let block,
+          CMBlockBufferReplaceDataBytes(with: bytes, blockBuffer: block, offsetIntoDestination: 0,
+                                        dataLength: bytes.count) == noErr else { return nil }
+    var sample: CMSampleBuffer?
+    var size = bytes.count
+    guard CMSampleBufferCreateReady(
+            allocator: nil, dataBuffer: block, formatDescription: format, sampleCount: 1,
+            sampleTimingEntryCount: 0, sampleTimingArray: nil, sampleSizeEntryCount: 1,
+            sampleSizeArray: &size, sampleBufferOut: &sample) == noErr, let sample else { return nil }
+    // No clock: show each frame as soon as it is decoded.
+    if let attachments = CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: true),
+       CFArrayGetCount(attachments) > 0 {
+        let first = unsafeBitCast(CFArrayGetValueAtIndex(attachments, 0), to: CFMutableDictionary.self)
+        CFDictionarySetValue(first, Unmanaged.passUnretained(kCMSampleAttachmentKey_DisplayImmediately).toOpaque(),
+                             Unmanaged.passUnretained(kCFBooleanTrue).toOpaque())
+    }
+    return sample
 }

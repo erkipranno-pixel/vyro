@@ -6,7 +6,7 @@ VYRO has no accounts, analytics, crash reporting or ads, and no servers of its o
 saved. VYRO's preferences hold the names and IDs of phones you've trusted. The helper log in
 `~/Library/Logs/VYRO/` holds connection events and errors only.
 
-**The one time VYRO uses the internet:** to control a phone, iOS needs Apple's developer support files
+**When VYRO uses the internet for an iPhone:** to control a phone, iOS needs Apple's developer support files
 (the Developer Disk Image) mounted on it, as Xcode does. If they aren't there yet, VYRO:
 
 1. Downloads the image from the [DeveloperDiskImage](https://github.com/doronz88/DeveloperDiskImage)
@@ -14,7 +14,11 @@ saved. VYRO's preferences hold the names and IDs of phones you've trusted. The h
 2. Asks Apple's signing server to personalize it for your phone. Like Xcode, this sends Apple your
    phone's hardware identifiers. Your phone refuses any image Apple hasn't signed.
 
-After that, VYRO only talks to your phone.
+**For an Android phone:** if you choose to use one and accept Google's licence, VYRO downloads the `adb` tool from
+`dl.google.com`, once. Google sees an ordinary download, with your IP address. VYRO sends nothing about you or your
+phone. `adb` keeps a key in `~/.android`, so the phone can recognise this Mac.
+
+After that, VYRO only talks to your phone. It doesn't read an Android phone's clipboard.
 
 **Permissions:** Camera (macOS presents a cabled iPhone's screen as a camera) and Microphone (its
 sound). VYRO uses them for nothing else.

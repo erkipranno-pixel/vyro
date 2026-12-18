@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Android phones** over a cable (preview): screen, mouse and keyboard. Google's `adb` is downloaded only if you agree.
 - **Set Up Wi-Fi** (Devices menu): pairs the iPhone on the cable with this Mac, without Xcode.
 
 ## 1.0.0

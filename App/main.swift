@@ -1,4 +1,4 @@
-// VYRO: shows and controls an iPhone from a Mac window, over USB or Wi-Fi.
+// VYRO: shows and controls an iPhone or Android phone from a Mac window, over USB or Wi-Fi.
 import AppKit
 import AVFoundation
 import CoreMediaIO
@@ -59,6 +59,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     private let controller = Controller()
     private let wifi = WirelessVideo()
     private let setup = WiFiSetup()
+    private let androidSetup = AndroidSetup()
+    private let androidFinder = AndroidFinder()
+    /// The Android phone being shown, if any.
+    private var android: AndroidSession?
+    private var androidConnection: UUID?
+    /// An Android phone is on the cable, ready or not, so don't go looking for an iPhone on Wi-Fi.
+    private var androidPresent = false
     /// True while showing the phone over Wi-Fi rather than the cable.
     private var wireless = false
     /// Seconds without a cable before trying Wi-Fi.
@@ -83,6 +90,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         1. Connect it to this Mac with a USB cable
         2. Unlock it
         3. Tap “Trust” if it asks
+
+        Android phone? Choose Devices → Use an Android Phone.
         """
 
     private let searching = """
@@ -131,8 +140,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     func applicationShouldTerminateAfterLastWindowClosed(_ app: NSApplication) -> Bool { true }
     func applicationWillTerminate(_ notification: Notification) {
         wifi.stop()
+        android?.stop()
         controller.stop()
         mirror.stop()
+        androidFinder.quit()
     }
 
     // MARK: Connecting
@@ -177,6 +188,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     }
 
     private func refresh() {
+        if android != nil { return }  // Its session says when it ends.
         let devices = discovery?.devices ?? []
         if let id = currentID, devices.contains(where: { $0.uniqueID == id }) { return }
 
@@ -190,9 +202,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
                 show(waiting)
                 cableMissing = 0
             }
+            lookForAndroid()
             // The cable takes a moment to show up after launch or unlocking.
             cableMissing += 1
-            if !wireless, !wirelessPaused, trust.wirelessEnabled, cableMissing >= 3 { startWireless() }
+            if !androidPresent, !wireless, !wirelessPaused, trust.wirelessEnabled, cableMissing >= 3 { startWireless() }
             return
         }
         cableMissing = 0
@@ -205,6 +218,68 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         mirror.start(deviceID: device.uniqueID, withAudio: audioAllowed, muted: muted) { message in
             Task { @MainActor in self.show("Couldn’t start mirroring.\n\n\(message)\n\nPress ⌘R to retry.") }
         }
+    }
+
+    private func lookForAndroid() {
+        guard AndroidTools.installed else { return }
+        androidFinder.look { [unowned self] phones in
+            guard android == nil, currentID == nil else { return }
+            guard let phones else {
+                window.subtitle = "Google’s adb was changed. Remove Android support and add it again."
+                return
+            }
+            let was = androidPresent
+            androidPresent = !phones.isEmpty
+            if let phone = phones.first(where: { $0.state == "device" }) {
+                start(android: phone)
+            } else if androidPresent {
+                if wireless { stopWireless() }
+                show("""
+                    Android phone found.
+
+                    Unlock it and tap “Allow” when it asks to allow USB debugging from this Mac.
+                    """)
+            } else if was {
+                cableMissing = 0
+                show(waiting)
+            }
+        }
+    }
+
+    private func start(android phone: AndroidPhone) {
+        if wireless { stopWireless() }
+        videoSize = .zero
+        phoneView.rotation = 0
+        window.title = "Android phone"
+        show("Connecting to your Android phone…\n\nKeep it unlocked.")
+        let connection = UUID()  // Ignores late messages from a connection already replaced.
+        androidConnection = connection
+        let session = AndroidSession(serial: phone.serial, renderer: wifi.renderer) { [unowned self] name in
+            guard let android, androidConnection == connection else { return }
+            window.title = name
+            controller.inputEnabled = controlOn
+            controller.attach(android)
+        } onSize: { [unowned self] size in
+            if androidConnection == connection { videoChanged(to: size) }
+        } onEnd: { [unowned self] problem in
+            guard androidConnection == connection else { return }
+            stopAndroid()
+            show(problem ?? waiting)
+        }
+        android = session
+        session.start()
+    }
+
+    private func stopAndroid() {
+        android?.stop()
+        android = nil
+        androidConnection = nil
+        androidPresent = false
+        cableMissing = 0
+        controller.stop()
+        wifi.stop()
+        window.title = "VYRO"
+        window.subtitle = ""
     }
 
     private func startWireless() {
@@ -276,10 +351,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     }
 
     private func videoChanged(to size: CGSize) {
-        guard currentID != nil || wireless, size.width > 0, size.height > 0 else { return }
+        guard currentID != nil || wireless || android != nil, size.width > 0, size.height > 0 else { return }
         label.isHidden = true
-        previewLayer.isHidden = wireless
-        wifi.layer.isHidden = !wireless
+        let drawn = wireless || android != nil  // Frames VYRO decodes, not a capture device.
+        previewLayer.isHidden = drawn
+        wifi.layer.isHidden = !drawn
         guard size != videoSize else { return }
         videoSize = size
         phoneView.videoSize = size
@@ -366,9 +442,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             item("Hide VYRO", #selector(NSApplication.hide(_:)), "h"),
             item("Quit VYRO", #selector(NSApplication.terminate(_:)), "q"),
         ])
-        add("iPhone", [
+        add("Phone", [
             item("Home", #selector(goHome), "1", target: self),
             item("App Switcher", #selector(openSwitcher), "2", target: self),
+            item("Back (Android)", #selector(goBack), "[", target: self),
             item("Volume Up", #selector(volumeUp), "=", target: self),
             item("Volume Down", #selector(volumeDown), "-", target: self),
             .separator(),
@@ -380,7 +457,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         main.addItem(devices)
         add("View", [
             item("Reconnect", #selector(reconnect), "r", target: self),
-            item("Mute iPhone Sound", #selector(toggleMute), "m", target: self),
+            item("Mute Phone Sound", #selector(toggleMute), "m", target: self),
             item("Keep on Top", #selector(toggleOnTop), "t", target: self),
             fullScreen,
         ])
@@ -392,10 +469,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         case #selector(reconnect): return started
         case #selector(goHome), #selector(openSwitcher), #selector(volumeUp), #selector(volumeDown):
             return controller.ready
+        case #selector(goBack): return controller.ready && android != nil
         case #selector(toggleControl): item.state = controlOn ? .on : .off
         case #selector(toggleMute):
             item.state = muted ? .on : .off
-            return audioAllowed || wireless
+            return android == nil && (audioAllowed || wireless)
         case #selector(toggleOnTop): item.state = window.level == .floating ? .on : .off
         case #selector(toggleWireless): item.state = trust.wirelessEnabled ? .on : .off
         default: break
@@ -429,6 +507,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             all.target = self
             menu.addItem(all)
         }
+        menu.addItem(.separator())
+        let use = NSMenuItem(title: "Use an Android Phone…", action: #selector(useAndroid), keyEquivalent: "")
+        use.target = self
+        menu.addItem(use)
+        if AndroidTools.installed {
+            let remove = NSMenuItem(title: "Remove Android Support", action: #selector(removeAndroid), keyEquivalent: "")
+            remove.target = self
+            remove.toolTip = "Deletes Google’s adb, which VYRO downloaded."
+            menu.addItem(remove)
+        }
     }
 
     @objc private func toggleWireless() {
@@ -440,6 +528,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     }
 
     @objc private func setUpWiFi() { setup.begin(in: window, device: currentID) }
+
+    @objc private func useAndroid() { androidSetup.begin(in: window) }
+
+    @objc private func removeAndroid() {
+        if android != nil {
+            stopAndroid()
+            show(waiting)
+        }
+        androidFinder.quit()
+        AndroidTools.remove()
+        androidPresent = false
+    }
 
     @objc private func forgetDevice(_ sender: NSMenuItem) {
         guard let udid = sender.representedObject as? String else { return }
@@ -457,6 +557,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         currentID = nil
         mirror.stop()
         if wireless { stopWireless() }
+        if android != nil { stopAndroid() }
         controller.stop()
         cableMissing = 0
         show(waiting)
@@ -464,6 +565,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     }
 
     @objc private func goHome() { controller.button("home") }
+    @objc private func goBack() { controller.button("back") }
     @objc private func openSwitcher() { controller.button("home", count: 2) }
     @objc private func volumeUp() { controller.button("volume-up") }
     @objc private func volumeDown() { controller.button("volume-down") }
@@ -471,7 +573,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     @objc private func toggleControl() {
         controlOn.toggle()
         controller.inputEnabled = controlOn
-        if wireless {
+        if wireless || android != nil {
             controller.refreshStatus()  // Over Wi-Fi the helper also carries the picture.
         } else if controlOn, currentID != nil {
             controller.start()

@@ -8,6 +8,7 @@ in `Contents/Resources/python/lib/python3.12/site-packages/<package>.dist-info/`
 | Component | Version | License |
 |---|---|---|
 | CPython (via python-build-standalone) | 3.12.16 | PSF-2.0, plus the licenses of its bundled libraries (OpenSSL, SQLite, libffi, …) |
+| scrcpy server (runs on the Android phone) | 5.1 | Apache-2.0, text in `Contents/Resources/android/LICENSE.txt` |
 | aiofiles | 25.1.0 | Apache-2.0 |
 | annotated-doc | 0.0.7 | MIT |
 | annotated-types | 0.8.0 | MIT |

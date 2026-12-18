@@ -33,6 +33,17 @@ would want. Here is how each way in is closed.
   (`IPV6_BOUND_IF`), which also **drops any packet that isn't from the phone**. Nobody else on the
   Wi-Fi can send packets into the stream.
 
+### Android phones
+
+- VYRO uses only phones **on the cable**. It ignores Android phones that `adb` reaches over a network, and turns off
+  `adb`'s automatic network connections when it starts `adb` itself.
+- The phone's owner must turn on USB debugging and tap **Allow** for this Mac.
+- `adb` is downloaded over HTTPS from Google with a **pinned SHA-256**, and VYRO checks **Google's code signature**
+  before it's kept and each time VYRO starts using it. scrcpy's phone component is pinned when VYRO is built.
+- The picture and input go through a **socket file in a private folder**, not a network port. While `adb` runs, though,
+  other programs on this Mac can use it to reach a phone you allowed, as with any Android tool. VYRO stops it on
+  quitting, unless another app had started it.
+
 ### Other software on the same Mac
 
 - The decoded picture is served only on `127.0.0.1`, behind a **random 192-bit password** that is new

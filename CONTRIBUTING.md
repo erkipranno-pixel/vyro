@@ -7,7 +7,7 @@ first so we can agree on the approach.
 
 | Path | What |
 |---|---|
-| `App/` | Swift/AppKit app: window, USB capture (`main.swift`), input (`Control.swift`), Wi-Fi video (`Wireless.swift`), trusted devices (`Trust.swift`) |
+| `App/` | Swift/AppKit app: window, USB capture (`main.swift`), input (`Control.swift`), Wi-Fi video (`Wireless.swift`), trusted devices (`Trust.swift`), setup sheets (`Setup.swift`), Android (`Android.swift`, `AndroidTools.swift`) |
 | `Helper/vyro_helper.py` | Python helper the app runs for control, Wi-Fi video and sound |
 | `Helper/tests/` | Unit tests for the helper's pure logic |
 | `Resources/` | Info.plist, entitlements, icon, brand SVGs |

@@ -1,20 +1,20 @@
-// Set Up Wi-Fi: pairs the iPhone on the cable with this Mac, so it can be used wirelessly.
+// The setup sheets: Set Up Wi-Fi for iPhones, and Use an Android Phone.
 import AppKit
 
-final class WiFiSetup: NSObject {
-    /// The phone was paired by its owner: udid, name, model.
-    var onPaired: (([String: String]) -> Void)?
-    private let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 400, height: 250),
-                                styleMask: [.titled], backing: .buffered, defer: false)
+/// A sheet that walks through a few steps: a heading, some text and up to two buttons.
+class SetupSheet: NSObject {
+    let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 400, height: 250),
+                        styleMask: [.titled], backing: .buffered, defer: false)
     private let heading = NSTextField(labelWithString: "")
     private let text = NSTextField(wrappingLabelWithString: "")
     private let spinner = NSProgressIndicator()
     private let next = NSButton(title: "Continue", target: nil, action: nil)
     private let cancel = NSButton(title: "Cancel", target: nil, action: nil)
+    private let linkButton = NSButton(title: "", target: nil, action: nil)
+    private var address: URL?
     private weak var parent: NSWindow?
-    private var device: String?
-    private var task: Process?
-    private var finished = false
+    /// Set on the last step, which has only a Done button.
+    var finished = false
 
     override init() {
         super.init()
@@ -23,13 +23,17 @@ final class WiFiSetup: NSObject {
         spinner.controlSize = .small
         spinner.isDisplayedWhenStopped = false
         next.target = self
-        next.action = #selector(proceed)
+        next.action = #selector(pressed)
         next.keyEquivalent = "\r"
         cancel.target = self
         cancel.action = #selector(close)
         cancel.keyEquivalent = "\u{1b}"
         let buttons = NSStackView(views: [spinner, NSView(), cancel, next])
-        let stack = NSStackView(views: [heading, text, buttons])
+        linkButton.isBordered = false
+        linkButton.contentTintColor = .linkColor
+        linkButton.target = self
+        linkButton.action = #selector(openLink)
+        let stack = NSStackView(views: [heading, text, linkButton, buttons])
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 14
@@ -49,23 +53,20 @@ final class WiFiSetup: NSObject {
         ])
     }
 
-    func begin(in window: NSWindow, device: String?) {
-        guard window.attachedSheet == nil else { return }
+    /// Opens on `window`, or returns false if it already shows a sheet.
+    func open(on window: NSWindow) -> Bool {
+        guard window.attachedSheet == nil else { return false }
         parent = window
-        self.device = device
         finished = false
-        show("Set Up Wi-Fi", """
-            Connect your own iPhone to this Mac with a cable and unlock it.
-
-            VYRO will pair it with this Mac and trust it for Wi-Fi. After that, whenever both are on the \
-            same network, VYRO can show its screen, play its sound and control it without the cable.
-
-            You can forget it any time in the Devices menu.
-            """, button: "Continue")
-        window.beginSheet(panel)
+        return true
     }
 
-    private func show(_ title: String, _ message: String, button: String?) {
+    func present() { parent?.beginSheet(panel) }
+
+    func show(_ title: String, _ message: String, button: String?, link: (String, URL)? = nil) {
+        linkButton.isHidden = link == nil
+        linkButton.title = link?.0 ?? ""
+        address = link?.1
         heading.stringValue = title
         text.stringValue = message
         next.isHidden = button == nil
@@ -76,14 +77,45 @@ final class WiFiSetup: NSObject {
         if let size = panel.contentView?.fittingSize { panel.setContentSize(size) }
     }
 
-    @objc private func proceed() { if finished { close() } else { run() } }
+    @objc private func openLink() { if let address { NSWorkspace.shared.open(address) } }
+    @objc private func pressed() { if finished { close() } else { proceed() } }
+    @objc func close() {
+        parent?.endSheet(panel)
+        panel.orderOut(nil)
+    }
 
-    @objc private func close() {
+    /// The main button was pressed on any step but the last.
+    func proceed() {}
+}
+
+/// Pairs the iPhone on the cable with this Mac, so it can be used wirelessly.
+final class WiFiSetup: SetupSheet {
+    /// The phone was paired by its owner: udid, name, model.
+    var onPaired: (([String: String]) -> Void)?
+    private var device: String?
+    private var task: Process?
+
+    func begin(in window: NSWindow, device: String?) {
+        guard open(on: window) else { return }
+        self.device = device
+        show("Set Up Wi-Fi", """
+            Connect your own iPhone to this Mac with a cable and unlock it.
+
+            VYRO will pair it with this Mac and trust it for Wi-Fi. After that, whenever both are on the \
+            same network, VYRO can show its screen, play its sound and control it without the cable.
+
+            You can forget it any time in the Devices menu.
+            """, button: "Continue")
+        present()
+    }
+
+    override func proceed() { run() }
+
+    override func close() {
         let running = task
         task = nil
         running?.terminate()
-        parent?.endSheet(panel)
-        panel.orderOut(nil)
+        super.close()
     }
 
     private func fail(_ message: String) { show("Couldn’t Set Up Wi-Fi", message, button: "Try Again") }
@@ -167,5 +199,63 @@ final class WiFiSetup: NSObject {
                 Unplug the cable and keep “\(name)” unlocked. VYRO will find it in a few seconds.
                 """, button: "Done")
         }
+    }
+}
+
+/// Gets Google's adb with the user's agreement, then explains what to do on the phone.
+final class AndroidSetup: SetupSheet {
+    var onInstalled: (() -> Void)?
+    private var task: Task<Void, Never>?
+
+    func begin(in window: NSWindow) {
+        guard open(on: window) else { return }
+        if AndroidTools.installed {
+            explain()
+        } else {
+            show("Use an Android Phone", """
+                To talk to Android phones, VYRO needs a small tool from Google called adb. It isn’t part of \
+                VYRO, so it’s downloaded from Google once (about 16 MB).
+
+                By clicking Agree and Download, you accept Google’s Android SDK licence.
+                """, button: "Agree and Download", link: ("Read Google’s licence", AndroidTools.licence))
+        }
+        present()
+    }
+
+    override func proceed() {
+        guard task == nil else { return }
+        show("Downloading…", "Getting adb from Google and checking it.", button: nil)
+        task = Task {
+            do {
+                try await AndroidTools.install()
+                guard !Task.isCancelled else { AndroidTools.remove(); return }
+                task = nil
+                onInstalled?()
+                explain()
+            } catch {
+                guard !Task.isCancelled else { return }
+                task = nil
+                show("Couldn’t Get the Tool", error.localizedDescription, button: "Try Again")
+            }
+        }
+    }
+
+    override func close() {
+        task?.cancel()
+        task = nil
+        super.close()
+    }
+
+    private func explain() {
+        finished = true
+        show("Connect Your Android Phone", """
+            1. On the phone, open Settings → About phone and tap Build number seven times.
+            2. Open Settings → System → Developer options and turn on USB debugging.
+            3. Connect the phone with a cable and unlock it.
+            4. Tap Allow when it asks to allow USB debugging from this Mac.
+
+            The names can differ a little between brands. USB debugging gives a computer you allow wide \
+            access to the phone, so only allow your own Mac, and turn it off when you don’t need it.
+            """, button: "Done")
     }
 }

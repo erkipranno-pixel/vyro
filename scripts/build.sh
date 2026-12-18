@@ -30,6 +30,10 @@ PY="$RES/python/bin/python3"
   --require-hashes --only-binary :all: --no-deps -r requirements.lock
 cp Helper/vyro_helper.py "$RES/helper/"
 
+mkdir -p "$RES/android"
+cp "$(scripts/fetch-scrcpy.sh)" "$RES/android/scrcpy-server"
+cp Resources/licenses/scrcpy.txt "$RES/android/LICENSE.txt"
+
 echo "• Trimming"
 LIB="$RES/python/lib/python3.12"
 rm -rf "$LIB"/{ensurepip,idlelib,tkinter,turtledemo,turtle.py,test,lib2to3,pydoc_data} \
