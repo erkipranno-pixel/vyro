@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.1.0-beta.3
 
 - **Android phones over Wi-Fi** (Android 11 or later), set up once with the cable. Encrypted, and VYRO checks each
   time that it's really your phone.
