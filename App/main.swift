@@ -58,6 +58,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     private let devicesMenu = NSMenu(title: "Devices")
     private let controller = Controller()
     private let wifi = WirelessVideo()
+    private let setup = WiFiSetup()
     /// True while showing the phone over Wi-Fi rather than the cable.
     private var wireless = false
     /// Seconds without a cable before trying Wi-Fi.
@@ -88,6 +89,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         Looking for your iPhone on Wi-Fi…
 
         Keep it unlocked and on the same Wi-Fi as this Mac, or connect it with a USB cable.
+
+        First time? Choose Devices → Set Up Wi-Fi.
         """
 
     private let notConnected = """
@@ -105,6 +108,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         controller.onUntrusted = { [unowned self] devices in found(untrusted: devices) }
         controller.onStream = { [unowned self] port, password in
             if wireless { wifi.start(port: port, password: password) }
+        }
+        setup.onPaired = { [unowned self] phone in
+            guard let udid = phone["udid"] else { return }
+            trust.trust(udid: udid, name: phone["name"] ?? "iPhone", model: phone["model"] ?? "")
+            trust.wirelessEnabled = true
+            wirelessPaused = false
         }
         wifi.onSize = { [unowned self] size, rotation in
             phoneView.rotation = rotation
@@ -402,6 +411,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         let wifi = NSMenuItem(title: "Connect over Wi-Fi", action: #selector(toggleWireless), keyEquivalent: "")
         wifi.target = self
         menu.addItem(wifi)
+        let setUp = NSMenuItem(title: "Set Up Wi-Fi…", action: #selector(setUpWiFi), keyEquivalent: "")
+        setUp.target = self
+        menu.addItem(setUp)
         menu.addItem(.separator())
         let list = trust.devices
         menu.addItem(NSMenuItem.sectionHeader(title: list.isEmpty ? "No trusted iPhones yet" : "Trusted for Wi-Fi"))
@@ -426,6 +438,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             show(waiting)
         }
     }
+
+    @objc private func setUpWiFi() { setup.begin(in: window, device: currentID) }
 
     @objc private func forgetDevice(_ sender: NSMenuItem) {
         guard let udid = sender.representedObject as? String else { return }

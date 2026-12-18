@@ -40,15 +40,10 @@ class Trust(unittest.TestCase):
 class Pairing(unittest.TestCase):
     def test_only_the_cabled_phone_can_be_paired(self):
         near, cabled = device("AA-1", auth="unpaired"), device("BB-2", auth="unpaired")
-        self.assertIs(h.cabled_phone([near, cabled], ["BB2"]), cabled)
-        self.assertIsNone(h.cabled_phone([near], ["BB2"]))
-        self.assertIsNone(h.cabled_phone([near, cabled], []))
-
-    def test_never_guesses_between_two_cabled_phones(self):
-        phones = [device("A"), device("B")]
-        self.assertIsNone(h.cabled_phone(phones, ["A", "B"]))
-        self.assertIs(h.cabled_phone(phones, ["A", "B"], "b"), phones[1])
-        self.assertIsNone(h.cabled_phone(phones, ["A"], "B"))
+        self.assertIs(h.cabled_phone([near, cabled], "BB2"), cabled)
+        self.assertIsNone(h.cabled_phone([near], "BB2"))
+        self.assertIsNone(h.cabled_phone([near, cabled], None))
+        self.assertIsNone(h.cabled_phone([{"name": "no id"}], ""))
 
     def test_pairing_state(self):
         self.assertTrue(h.is_paired(device("A")))

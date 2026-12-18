@@ -2,6 +2,26 @@
 import AppKit
 import AVFoundation
 
+/// The bundled helper, ready to launch, or nil if this copy of the app lacks it.
+func helperProcess(_ arguments: [String], trusted: String = "") -> Process? {
+    guard let resources = Bundle.main.resourceURL else { return nil }
+    let python = resources.appending(path: "python/bin/python3")
+    let script = resources.appending(path: "helper/vyro_helper.py")
+    guard FileManager.default.isExecutableFile(atPath: python.path),
+          FileManager.default.fileExists(atPath: script.path) else { return nil }
+    let task = Process()
+    task.executableURL = python
+    // Isolated mode: Python ignores PYTHON* variables, the user's own packages and the
+    // current folder, so nothing outside the signed app can change what the helper runs.
+    task.arguments = ["-I", "-B", script.path] + arguments
+    var environment = ProcessInfo.processInfo.environment.filter {
+        !$0.key.hasPrefix("PYTHON") && !$0.key.hasPrefix("DYLD_")
+    }
+    environment["VYRO_TRUSTED"] = trusted
+    task.environment = environment
+    return task
+}
+
 /// Runs the control helper and restarts it while an iPhone is connected.
 final class Controller {
     private(set) var ready = false
@@ -70,27 +90,12 @@ final class Controller {
 
     private func launch() {
         guard wanted, process == nil else { return }
-        guard let resources = Bundle.main.resourceURL else { return }
-        let python = resources.appending(path: "python/bin/python3")
-        let script = resources.appending(path: "helper/vyro_helper.py")
-        guard FileManager.default.isExecutableFile(atPath: python.path),
-              FileManager.default.fileExists(atPath: script.path) else {
+        let arguments = (wireless ? ["--wireless"] : []) + (device.map { ["--device", $0] } ?? [])
+        guard let task = helperProcess(arguments, trusted: trusted()) else {
             onStatus?("View only: this copy of VYRO is missing its helper")
             return
         }
-        let task = Process()
         let stdin = Pipe(), stdout = Pipe()
-        task.executableURL = python
-        // Isolated mode: Python ignores PYTHON* variables, the user's own packages and the
-        // current folder, so nothing outside the signed app can change what the helper runs.
-        task.arguments = ["-I", "-B", script.path]
-            + (wireless ? ["--wireless"] : [])
-            + (device.map { ["--device", $0] } ?? [])
-        var environment = ProcessInfo.processInfo.environment.filter {
-            !$0.key.hasPrefix("PYTHON") && !$0.key.hasPrefix("DYLD_")
-        }
-        environment["VYRO_TRUSTED"] = trusted()
-        task.environment = environment
         task.standardInput = stdin
         task.standardOutput = stdout
         stdout.fileHandleForReading.readabilityHandler = { @Sendable handle in

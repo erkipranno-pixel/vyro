@@ -24,6 +24,7 @@ import os  # noqa: E402
 import secrets  # noqa: E402
 import socket  # noqa: E402
 import sys  # noqa: E402
+import threading  # noqa: E402
 import time  # noqa: E402
 
 DEBUG = os.environ.get("VYRO_DEBUG") == "1"
@@ -78,13 +79,12 @@ def is_paired(device):
     return (device.get("authState") or {}).get("rawCase") == "authenticated"
 
 
-def cabled_phone(devices, usb_serials, wanted=None):
-    """The phone to pair: only ever one on this Mac's cable, never one merely nearby."""
-    cabled = {normalize_udid(s) for s in usb_serials}
-    if wanted:
-        cabled &= {normalize_udid(wanted)}
-    found = [d for d in devices if d.get("udid") and normalize_udid(d["udid"]) in cabled]
-    return found[0] if len(found) == 1 else None
+def cabled_phone(devices, serial):
+    """The phone to pair: only the one on this Mac's cable, never one merely nearby."""
+    for device in devices:
+        if serial and normalize_udid(device.get("udid")) == normalize_udid(serial):
+            return device
+    return None
 
 
 def split_by_trust(devices, trusted):
@@ -571,62 +571,73 @@ async def wireless():
 # Pairing for Wi-Fi
 
 
-def ask_macos_to_pair(udid):
-    """Blocks while macOS pairs with the phone and its owner approves. Returns an error or None."""
+def ask_macos_to_pair(udid, problems):
+    """Asks macOS to pair with the phone, and adds an error to `problems` if it refuses.
+
+    Runs on its own thread: macOS answers only once someone taps Trust on the phone.
+    """
     from pymobiledevice3.remote import native_tunnel as native
 
-    xpc = native._libxpc()
-    session = native._RemotePairingSession(xpc)
     try:
+        xpc = native._libxpc()
+        session = native._RemotePairingSession(xpc)
         session.browse(udid)
-        session._REPLY_TIMEOUT = PAIRING_SECONDS  # Someone has to pick up the phone and approve.
+        session._REPLY_TIMEOUT = PAIRING_SECONDS
         reply = session._request(
             session._device_conn, b"RemotePairing.InitiatePairingCommand",
             lambda body: xpc.dictionary_set_bool(body, b"requireNonInteractive", False))
-        log("pairing: macOS answered " + ("with an error" if xpc.dictionary_get_value(reply, b"error") else "ok"))
         error = xpc.dictionary_get_value(reply, b"error")
-        if not error or xpc.dictionary_get_int64(error, b"code") == native._REMOTEPAIRING_ALREADY_PAIRED:
-            return None
-        info = xpc.dictionary_get_value(error, b"userInfo")
-        text = xpc.dictionary_get_string(info, b"NSLocalizedDescription") if info else None
-        return (text or b"macOS could not pair with the iPhone").decode(errors="replace")[:160]
+        if error and xpc.dictionary_get_int64(error, b"code") != native._REMOTEPAIRING_ALREADY_PAIRED:
+            info = xpc.dictionary_get_value(error, b"userInfo")
+            text = xpc.dictionary_get_string(info, b"NSLocalizedDescription") if info else None
+            problems.append((text or b"macOS could not pair with the iPhone.").decode(errors="replace")[:160])
+    except Exception as problem:
+        log(f"pairing: {type(problem).__name__} {problem}")
+
+
+async def phone_readiness(serial):
+    """(iOS is new enough, Developer Mode is on) for a phone that trusts this Mac."""
+    from pymobiledevice3.lockdown import create_using_usbmux
+    from pymobiledevice3.services.mobile_image_mounter import MobileImageMounterService
+
+    lockdown = await create_using_usbmux(serial=serial)
+    try:
+        if int(lockdown.product_version.split(".")[0]) < 27:
+            return False, False
+        async with MobileImageMounterService(lockdown) as mounter:
+            return True, bool(await mounter.query_developer_mode_status())
     finally:
-        session.close()
+        await lockdown.close()
 
 
 async def pair(wanted):
     """Pairs the cabled phone with this Mac, so macOS can reach it over Wi-Fi later."""
     from pymobiledevice3.remote.native_tunnel import browse_native_devices
-    from pymobiledevice3.usbmux import list_devices
 
     report("wait", "Looking for your iPhone on the cable…")
-    serials = [d.serial for d in await list_devices() if d.is_usb]
-    if not serials:
-        report("failed", "Connect your iPhone with a cable and unlock it.")
+    serial = await usb_serial(wanted)
+    if serial is None:
+        report("failed", "Connect one iPhone with a cable, unlock it and try again.")
         return 0
-    device = cabled_phone(await browse_native_devices(), serials, wanted)
+    device = cabled_phone(await browse_native_devices(), serial)
     if device is None:
         report("failed", "macOS isn’t offering this iPhone for pairing. Unlock it, reconnect the cable and try again.")
         return 0
     if not is_paired(device):
         report("approve", "Unlock the iPhone, tap Trust, and enter its passcode.")
-        try:
-            error = await asyncio.to_thread(ask_macos_to_pair, device["udid"])
-        except Exception as problem:  # Mostly nobody answering the phone in time.
-            log(f"pairing: {type(problem).__name__} {problem}")
-            error = "No answer from the iPhone. Unlock it, try again, and tap Trust when it asks."
-        if error:
-            report("failed", error)
-            return 0
-        # Trust what macOS now lists, not just its answer.
-        for _ in range(5):
-            device = cabled_phone(await browse_native_devices(), serials, device["udid"]) or device
-            if is_paired(device):
-                break
-        else:
-            report("failed", "The iPhone was not paired. Try again and tap Trust on the phone.")
-            return 0
-    report("paired", "", devices=[describe(device)])
+        problems = []
+        threading.Thread(target=ask_macos_to_pair, args=(device["udid"], problems), daemon=True).start()
+        # Go by what macOS lists: it can finish pairing without answering the request in time.
+        deadline = time.monotonic() + PAIRING_SECONDS
+        while not is_paired(device):
+            if problems or time.monotonic() > deadline:
+                report("failed", problems[0] if problems else
+                       "No answer from the iPhone. Reconnect the cable, try again, and tap Trust when it asks.")
+                return 0
+            device = cabled_phone(await browse_native_devices(1.5), serial) or device
+        log("pairing: macOS lists the phone as paired")
+    current, developer = await phone_readiness(serial)
+    report("paired", "", devices=[describe(device)], ios_ok=current, developer_mode=developer)
     return 0
 
 
