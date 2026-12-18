@@ -18,6 +18,8 @@ would want. Here is how each way in is closed.
 - VYRO keeps its own **trusted devices** list on top. A phone that isn't on it is never connected
   to; VYRO asks first, with "Not Now" as the safe choice, and Return can't approve it by accident.
   You can forget devices, or turn Wi-Fi off entirely, in the Devices menu.
+- **Set Up Wi-Fi** pairs only the phone on this Mac's cable, never one found on the network, and
+  a phone that doesn't trust this Mac yet asks for its passcode first. It then joins the trusted list.
 - After connecting, VYRO checks that the phone's unique ID matches the trusted one, and stops if not.
 - Over USB, the phone's own "Trust This Computer" prompt applies. When several phones are
   connected, VYRO controls only the one it's showing.

@@ -57,7 +57,7 @@ Other people won't have Xcode, Python or pip, so `VYRO.app` carries everything:
 | Control from the Mac | iOS 27+, Developer Mode on |
 | Wi-Fi | iOS 27+, Developer Mode on, iPhone paired with the Mac for wireless use, same network |
 
-Known limitation for v1.0: the first wireless pairing happens outside VYRO (via Xcode or Finder). A built-in "Set Up Wi-Fi" assistant is planned for 1.1.
+In v1.0 the first wireless pairing happens outside VYRO. From 1.1, **Devices → Set Up Wi-Fi** does it over the cable. Still to check before 1.1: a Mac that has never had Xcode.
 
 ## 6. Distribution and signing
 

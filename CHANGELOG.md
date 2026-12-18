@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Set Up Wi-Fi** (Devices menu): pairs the iPhone on the cable with this Mac, without Xcode.
+
 ## 1.0.0
 
 First public release.

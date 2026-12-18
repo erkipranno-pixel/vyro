@@ -36,7 +36,7 @@ them for your phone, which sends Apple the phone's hardware identifiers. [Detail
 |---|---|
 | Screen and sound over USB | macOS 14 or later, an iPhone that trusts this Mac |
 | Control from the Mac | iOS 27 or later, with **Developer Mode** on |
-| Wi-Fi | iOS 27 or later, Developer Mode on, the iPhone paired with this Mac for wireless use, both on the same network |
+| Wi-Fi | iOS 27 or later, Developer Mode on, both on the same network, and a one-time setup with the cable |
 
 ## Step-by-step guide
 
@@ -65,7 +65,7 @@ This needs iOS 27 or later.
 
 1. On the iPhone, open **Settings → Privacy & Security → Developer Mode**, turn it on and let the phone restart.
    It's a security setting meant for developers, so turn it off again if you stop using VYRO.
-   If it isn't listed, pair the phone with Xcode first, as in step 4.
+   If it isn't listed, do step 4 first, then look again.
 2. Unlock the iPhone and connect it again. The first setup needs the internet and can take a moment.
 3. Use the phone from the Mac:
 
@@ -84,13 +84,12 @@ To only watch, turn off **iPhone menu → Allow Control from This Mac**.
 ### 4. Go wireless (optional)
 
 This needs iOS 27 or later, Developer Mode, and the iPhone and Mac on the same Wi-Fi network.
-VYRO can't do the first wireless pairing itself yet, so it's done once in Apple's free Xcode:
 
-1. Install Xcode 27 or later from the Mac App Store. It's a large download.
-2. Pair the iPhone by following Apple's
-   [Device Hub guide](https://developer.apple.com/documentation/xcode/managing-your-simulated-and-physical-devices-in-device-hub).
-3. Open VYRO with the cable unplugged and the iPhone unlocked. After a few seconds VYRO asks whether to
-   trust the phone over Wi-Fi. Choose **Trust This iPhone** only if it's yours.
+1. Connect your iPhone with the cable, unlock it, and choose **Devices → Set Up Wi-Fi…** in VYRO.
+2. Click **Continue**. If the iPhone asks, tap **Trust** and enter your passcode.
+3. When VYRO says **Wi-Fi Is Ready**, unplug the cable. The iPhone's screen comes back in a few seconds.
+
+Only set up your own iPhone: VYRO will be able to show and control it whenever both are on the same network.
 
 VYRO then finds the phone by itself. Use the **Devices** menu to turn Wi-Fi off or forget a phone.
 
@@ -102,7 +101,7 @@ VYRO then finds the phone by itself. Use the **Devices** menu to turn Wi-Fi off 
 | No picture with a cable | Unlock the iPhone, tap **Trust**, and check VYRO is allowed under **System Settings → Privacy & Security → Camera**. Then press ⌘R |
 | "View only: turn on Developer Mode" | Do step 3 |
 | "View only: control needs iOS 27" | Update the iPhone. You can still watch with a cable |
-| "No trusted iPhone found on Wi-Fi" | Unlock the iPhone, put both on the same network, and check the phone is paired (step 4). Then press ⌘R |
+| "No trusted iPhone found on Wi-Fi" | Unlock the iPhone, put both on the same network, and press ⌘R. If it still isn't found, connect the cable and do step 4 again |
 | Wi-Fi still fails | Use the cable. Guest and public networks often stop devices from seeing each other |
 
 Still stuck? [Open an issue](../../issues/new/choose).
