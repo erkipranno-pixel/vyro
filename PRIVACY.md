@@ -18,6 +18,10 @@ saved. VYRO's preferences hold the names and IDs of phones you've trusted. The h
 `dl.google.com`, once. Google sees an ordinary download, with your IP address. VYRO sends nothing about you or your
 phone. `adb` keeps a key in `~/.android`, so the phone can recognise this Mac.
 
+If you set up Wi-Fi for an Android phone, VYRO looks for it on your local network. It keeps the phone's name, serial
+number and a random secret in a file only you can read, and the same secret on the phone, to recognise it. Forgetting
+the phone deletes them from this Mac.
+
 After that, VYRO only talks to your phone. It doesn't read an Android phone's clipboard.
 
 **Permissions:** Camera (macOS presents a cabled iPhone's screen as a camera) and Microphone (its

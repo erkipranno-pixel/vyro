@@ -17,6 +17,8 @@
 	<key>NSHighResolutionCapable</key><true/>
 	<key>NSHumanReadableCopyright</key><string>Free software under the GNU GPL v3 or later.</string>
 	<key>NSCameraUsageDescription</key><string>macOS treats a connected iPhone’s screen as a camera. VYRO uses this only to show your iPhone’s screen. Nothing is recorded or sent anywhere.</string>
+	<key>NSLocalNetworkUsageDescription</key><string>Lets VYRO find and connect to phones you set up for Wi-Fi. Nothing is sent anywhere else.</string>
+	<key>NSBonjourServices</key><array><string>_adb-tls-connect._tcp</string></array>
 	<key>NSMicrophoneUsageDescription</key><string>Lets VYRO play your iPhone’s sound through this Mac. Nothing is recorded or sent anywhere.</string>
 </dict>
 </plist>

@@ -94,10 +94,10 @@ Only set up your own iPhone: VYRO will be able to show and control it whenever b
 
 VYRO then finds the phone by itself. Use the **Devices** menu to turn Wi-Fi off or forget a phone.
 
-### Use an Android phone (cable only, new)
+### Use an Android phone (new)
 
 This needs Android 5 or later, and Android 11 or later for sound. While connected, the sound plays on your Mac
-instead of the phone. Wi-Fi isn't supported for Android yet.
+instead of the phone.
 
 1. In VYRO, choose **Devices → Use an Android Phone…**. VYRO needs Google's `adb` tool, so it asks you to accept
    Google's licence, then downloads the tool from Google and checks it.
@@ -105,8 +105,18 @@ instead of the phone. Wi-Fi isn't supported for Android yet.
    **USB debugging** in **Settings → System → Developer options**. Names differ a little between brands.
 3. Connect the phone with a cable, unlock it, and tap **Allow** when it asks about USB debugging.
 
+To use it **without the cable** (Android 11 or later), put the phone and Mac on the same Wi-Fi:
+
+1. With the phone on the cable and showing in VYRO, choose **Devices → Set Up Wi-Fi…** and click **Continue**.
+2. If the phone asks about wireless debugging, tick **Always allow on this network** and tap **Allow**. Only do this
+   on your own network.
+3. When VYRO says **Wi-Fi Is Ready**, unplug the cable.
+
+If it stops appearing, check that **Wireless debugging** is still on in Developer options. If your iPhone and Android
+phone are both on Wi-Fi, use **Devices → Switch to iPhone** or **Switch to Android Phone**.
+
 USB debugging gives a computer you allow wide access to the phone. Only allow your own Mac, and turn it off when
-you don't need it. **Phone → Back (Android)**, or ⌘[, goes back. To delete `adb`, choose
+you don't need it. The same goes for Wireless debugging. **Phone → Back (Android)**, or ⌘[, goes back. To delete `adb`, choose
 **Devices → Remove Android Support**.
 
 ### Something not working?

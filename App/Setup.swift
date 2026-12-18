@@ -1,4 +1,4 @@
-// The setup sheets: Set Up Wi-Fi for iPhones, and Use an Android Phone.
+// The setup sheets: Set Up Wi-Fi for iPhones and for Android phones, and Use an Android Phone.
 import AppKit
 
 /// A sheet that walks through a few steps: a heading, some text and up to two buttons.
@@ -257,5 +257,87 @@ final class AndroidSetup: SetupSheet {
             The names can differ a little between brands. USB debugging gives a computer you allow wide \
             access to the phone, so only allow your own Mac, and turn it off when you don’t need it.
             """, button: "Done")
+    }
+}
+
+/// Makes the Android phone on the cable ready for Wi-Fi.
+final class AndroidWiFiSheet: SetupSheet {
+    var known: () -> [TrustedAndroid] = { [] }
+    var browser: AndroidBrowser?
+    /// The phone is ready. Saves it as trusted, or throws.
+    var onReady: ((TrustedAndroid) throws -> Void)?
+    private var serial = "", name = ""
+    private var attempt: Attempt?
+
+    nonisolated private final class Attempt: @unchecked Sendable {
+        private let lock = NSLock()
+        private var ended = false
+        var cancelled: Bool { lock.withLock { ended } }
+        func cancel() { lock.withLock { ended = true } }
+    }
+
+    func begin(in window: NSWindow, serial: String, name: String) {
+        guard open(on: window) else { return }
+        self.serial = serial
+        self.name = name
+        show("Set Up Wi-Fi", """
+            VYRO will turn on Wireless debugging on “\(name)” and trust the phone for Wi-Fi. Keep the cable \
+            connected, and put the phone on the same Wi-Fi as this Mac.
+
+            After that, VYRO can show and control it without the cable. The connection is encrypted, and \
+            VYRO checks each time that it’s really your phone.
+
+            You can forget it any time in the Devices menu.
+            """, button: "Continue")
+        present()
+    }
+
+    override func proceed() {
+        guard attempt == nil, let browser else { return }
+        let attempt = Attempt(), serial = serial, name = name, known = known()
+        self.attempt = attempt
+        show("Setting Up…", "Getting “\(name)” ready. Keep it unlocked.", button: nil)
+        Thread.detachNewThread {
+            let result = Result {
+                try AndroidWiFiSetup.run(serial: serial, name: name, known: known, browser: browser) {
+                    attempt.cancelled
+                } askOwner: {
+                    Task { @MainActor in self.askOwner(attempt) }
+                }
+            }
+            Task { @MainActor in self.ended(attempt, result) }
+        }
+    }
+
+    private func askOwner(_ attempt: Attempt) {
+        guard self.attempt === attempt else { return }
+        show("Look at Your Phone", """
+            Your phone asks whether to allow wireless debugging on this network.
+
+            If it’s your own network, tick “Always allow on this network”. Then tap Allow.
+            """, button: nil)
+    }
+
+    private func ended(_ attempt: Attempt, _ result: Result<TrustedAndroid, Error>) {
+        guard self.attempt === attempt else { return }
+        self.attempt = nil
+        do {
+            try onReady?(result.get())
+            finished = true
+            show("Wi-Fi Is Ready", """
+                Unplug the cable, and “\(name)” comes back over Wi-Fi in a few seconds.
+
+                If it doesn’t appear another day, check that Wireless debugging is still on in the phone’s \
+                Developer options. Some phones turn it off when they restart or change networks.
+                """, button: "Done")
+        } catch {
+            show("Couldn’t Set Up Wi-Fi", error.localizedDescription, button: "Try Again")
+        }
+    }
+
+    override func close() {
+        attempt?.cancel()
+        attempt = nil
+        super.close()
     }
 }

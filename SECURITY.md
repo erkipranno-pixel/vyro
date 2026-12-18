@@ -35,8 +35,16 @@ would want. Here is how each way in is closed.
 
 ### Android phones
 
-- VYRO uses only phones **on the cable**. It ignores Android phones that `adb` reaches over a network, and turns off
-  `adb`'s automatic network connections when it starts `adb` itself.
+- VYRO uses phones **on the cable**, and over Wi-Fi only phones you **set up with the cable first**. It ignores all
+  others, and turns off `adb`'s automatic network connections when it starts `adb` itself.
+- Wi-Fi uses Android's **Wireless debugging**, which is encrypted (TLS) and lets in only computers the phone's owner
+  allowed. VYRO never uses `adb`'s older, unencrypted network mode.
+- **Fake phones:** `adb` itself doesn't check which phone it reached, so someone on the same network could pose as
+  yours. During setup, on the cable, VYRO leaves a random 256-bit secret on the phone. On each Wi-Fi connection the
+  phone must answer a fresh random challenge with it before VYRO shows anything or sends any input. The secret itself
+  never crosses the network.
+- The secret can be read by other computers the phone's owner allowed to debug it, and by programs running as you on
+  this Mac.
 - The phone's owner must turn on USB debugging and tap **Allow** for this Mac.
 - `adb` is downloaded over HTTPS from Google with a **pinned SHA-256**, and VYRO checks **Google's code signature**
   before it's kept and each time VYRO starts using it. scrcpy's phone component is pinned when VYRO is built.

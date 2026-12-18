@@ -1,4 +1,5 @@
 // Tests for the app's Android logic. Run: scripts/test-app.sh
+import CryptoKit
 import Foundation
 
 var failures = 0
@@ -37,6 +38,30 @@ expect(AndroidMessage.key(4).count == 28 && AndroidMessage.key(4)[15] == 1, "a k
 expect(AndroidMessage.text("Hi") == [1, 0, 0, 0, 2, 72, 105], "text has its length first")
 expect(AndroidMessage.text(String(repeating: "x", count: 900)).count == 305, "long text is cut")
 expect(AndroidMessage.code(forUsage: 0x28) == 66 && AndroidMessage.code(forUsage: 1) == nil, "special keys map to Android's")
+let mine = TrustedAndroid(serial: "R5CT1234", name: "Test phone")
+func owner(_ service: String) -> String? { NearbyAndroid.owner(of: service, among: [mine])?.serial }
+expect(owner("adb-R5CT1234-aB3xYz") == mine.serial, "a trusted phone is recognised by its name")
+expect(owner("adb-R5CT12345-qqqqqq") == nil && owner("adb-OTHER-aaaaaa") == nil && owner("R5CT1234") == nil,
+       "other phones are ignored")
+expect(NearbyAndroid.owner(of: "adb-R5CT1234-aB3xYz", among: []) == nil, "no trusted phones means no Wi-Fi connections")
+let challenge = TrustedAndroid.random(32), hash = SHA256.hash(data: Data((mine.secret + challenge).utf8))
+let proof = TrustedAndroid.hex(hash) + "  -\n"
+expect(mine.accepts(proof, to: challenge), "the right phone is accepted")
+expect(!mine.accepts(proof, to: TrustedAndroid.random(32)), "an answer can't be used again")
+expect(!mine.accepts("", to: challenge) && !mine.accepts("cat: No such file", to: challenge), "no proof, no connection")
+expect(!TrustedAndroid(serial: "R5CT1234", name: "Test phone").accepts(proof, to: challenge), "another secret is refused")
+expect(mine.secret.count == 64 && challenge != TrustedAndroid.random(32), "secrets and challenges are random")
+
+let store = FileManager.default.temporaryDirectory.appending(path: "vyro-test-\(UUID().uuidString)/phones.json")
+let trust = AndroidTrust(file: store)
+try trust.trust(mine)
+let mode = try FileManager.default.attributesOfItem(atPath: store.path)[.posixPermissions] as? Int
+expect(mode == 0o600, "only this user can read the secrets")
+expect(AndroidTrust(file: store).phones == [mine], "trusted phones are remembered")
+trust.forget(mine.serial)
+expect(AndroidTrust(file: store).phones.isEmpty, "a forgotten phone stays forgotten")
+try? FileManager.default.removeItem(at: store.deletingLastPathComponent())
+
 // Plays silence, muted, so the test makes no noise. A Mac without sound hardware skips it.
 if let sound = AndroidSound(muted: true) {
     let packet = [UInt8](repeating: 0, count: 4096)

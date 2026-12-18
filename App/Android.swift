@@ -1,11 +1,13 @@
-// Shows and controls an Android phone on the cable. scrcpy's component runs on the phone,
+// Shows and controls an Android phone, on the cable or over Wi-Fi. scrcpy's component runs on the phone,
 // with the rights Android gives a computer the owner allowed, and sends H.264 video and plain sound.
 import AVFoundation
 
 /// One connection to one phone: sets it up and reads video and sound on their own threads.
 nonisolated final class AndroidSession: @unchecked Sendable {
     static let serverVersion = "5.1"  // The component refuses any other version.
-    private let serial: String
+    private let serial: String  // For Wi-Fi, its address.
+    /// The phone this must prove to be. Set for Wi-Fi.
+    private let claimed: TrustedAndroid?
     private let renderer: AVSampleBufferVideoRenderer
     /// All called on the main thread.
     private let onReady: @MainActor (String) -> Void
@@ -25,9 +27,10 @@ nonisolated final class AndroidSession: @unchecked Sendable {
     private var server: Process?
     private let sending = DispatchQueue(label: "VYRO.android.control")
 
-    init(serial: String, renderer: AVSampleBufferVideoRenderer, muted: Bool, onReady: @escaping @MainActor (String) -> Void,
+    init(serial: String, claimed: TrustedAndroid? = nil, renderer: AVSampleBufferVideoRenderer, muted: Bool, onReady: @escaping @MainActor (String) -> Void,
          onSize: @escaping @MainActor (CGSize) -> Void, onEnd: @escaping @MainActor (String?) -> Void) {
         self.serial = serial
+        self.claimed = claimed
         self.renderer = renderer
         self.muted = muted
         self.onReady = onReady
@@ -84,6 +87,7 @@ nonisolated final class AndroidSession: @unchecked Sendable {
         }
         server?.terminate()
         server = nil
+        if claimed != nil { _ = AndroidTools.adb(["disconnect", serial], seconds: 3) }
     }
 
     // MARK: Connecting
@@ -101,6 +105,7 @@ nonisolated final class AndroidSession: @unchecked Sendable {
         defer { try? FileManager.default.removeItem(at: folder) }
         let path = folder.appending(path: "s").path
         let id = String(format: "%08x", UInt32.random(in: 1...0x7FFF_FFFF))
+        if claimed != nil { try connectWirelessly() }
         let onPhone = "/data/local/tmp/vyro-server-\(Self.serverVersion).jar"
 
         guard adb(["push", component.path, onPhone]).code == 0 else {
@@ -141,6 +146,7 @@ nonisolated final class AndroidSession: @unchecked Sendable {
         guard let name = read(64), read(4) == Array("h264".utf8) else {
             throw ToolError("The phone sent something VYRO doesn’t understand.")
         }
+        try checkIdentity()
         let title = String(decoding: name.prefix { $0 != 0 }, as: UTF8.self)
         let onReady = onReady
         Task { @MainActor in onReady(title.isEmpty ? "Android phone" : title) }
@@ -150,6 +156,37 @@ nonisolated final class AndroidSession: @unchecked Sendable {
             listening.leave()
         }
         readVideo()
+    }
+
+    private func connectWirelessly() throws {
+        let result = AndroidTools.adb(["connect", serial], seconds: 10)
+        for _ in 0..<10 where result.text.contains("connected to") {
+            if adb(["get-state"], seconds: 3).text.hasPrefix("device") { return }
+            usleep(300_000)
+        }
+        throw ToolError("""
+            Your Android phone didn’t accept this Mac over Wi-Fi.
+
+            Connect it with the cable. If it asks to allow USB debugging, tick “Always allow from this \
+            computer”. Then choose Devices → Set Up Wi-Fi again.
+            """)
+    }
+
+    /// Runs once everything is connected but before anything is shown or sent. adb drops those
+    /// connections if the phone behind the address ever changes, so the answer holds for all of them.
+    private func checkIdentity() throws {
+        guard let claimed else { return }
+        let challenge = TrustedAndroid.random(32)
+        let answer = adb(["shell", claimed.proofCommand(challenge)], seconds: 10).text
+        guard claimed.accepts(answer, to: challenge) else {
+            NSLog("VYRO: a phone on Wi-Fi failed the identity check")
+            throw ToolError("""
+                A phone on this network uses your Android phone’s name but couldn’t prove it’s yours, so \
+                VYRO disconnected. Nothing you typed was sent.
+
+                If you reset your phone, connect the cable and choose Devices → Set Up Wi-Fi again.
+                """)
+        }
     }
 
     private func adb(_ arguments: [String], seconds: Double = 20) -> (code: Int32, text: String) {
@@ -219,7 +256,7 @@ nonisolated final class AndroidSession: @unchecked Sendable {
     private func readSound() {
         let socket = lock.withLock { audio }
         guard read(4, from: socket) == Array("\0raw".utf8) else { return }
-        lock.withLock { sound = AndroidSound(muted: muted) }
+        lock.withLock { sound = AndroidSound(muted: muted, wireless: claimed != nil) }
         defer { lock.withLock { sound = nil } }
         // Keeps reading even if the Mac can't play it, so the phone is never held up.
         while let header = read(12, from: socket) {

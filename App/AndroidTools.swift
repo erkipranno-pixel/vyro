@@ -74,15 +74,15 @@ nonisolated enum AndroidTools {
         var environment = ProcessInfo.processInfo.environment.filter {
             !$0.key.hasPrefix("DYLD_") && !$0.key.hasPrefix("ADB_") && !$0.key.hasPrefix("ANDROID_")
         }
-        environment["ADB_MDNS_AUTO_CONNECT"] = "0"  // Cable only: never join phones on the network.
+        environment["ADB_MDNS_AUTO_CONNECT"] = "0"  // Never join phones on the network by itself.
         task.environment = environment
         task.standardInput = FileHandle.nullDevice
         return task
     }
 
     /// Runs adb and waits, giving up after `seconds`. Not for the main thread.
-    static func adb(_ arguments: [String], seconds: Double = 15) -> (code: Int32, text: String) {
-        run(process(arguments), seconds: seconds)
+    static func adb(_ arguments: [String], seconds: Double = 15, input: String? = nil) -> (code: Int32, text: String) {
+        run(process(arguments), seconds: seconds, input: input)
     }
 
     /// Starts adb's background server on its own, so it never holds a pipe VYRO is reading.
@@ -101,11 +101,17 @@ nonisolated enum AndroidTools {
         return run(task, seconds: 60)
     }
 
-    private static func run(_ task: Process, seconds: Double) -> (code: Int32, text: String) {
+    private static func run(_ task: Process, seconds: Double, input: String? = nil) -> (code: Int32, text: String) {
+        let source = Pipe()
+        if input != nil { task.standardInput = source }
         let output = Pipe()
         task.standardOutput = output
         task.standardError = FileHandle.nullDevice  // The background server keeps this open.
         do { try task.run() } catch { return (-1, "") }
+        if let input {  // Short enough never to fill the pipe.
+            try? source.fileHandleForWriting.write(contentsOf: Data(input.utf8))
+            try? source.fileHandleForWriting.close()
+        }
         let timeout = DispatchWorkItem { task.terminate() }
         DispatchQueue.global().asyncAfter(deadline: .now() + seconds, execute: timeout)
         let data = output.fileHandleForReading.readDataToEndOfFile()
@@ -135,19 +141,22 @@ nonisolated struct AndroidPhone: Equatable, Sendable {
 /// Looks for Android phones on the cable, off the main thread.
 final class AndroidFinder {
     private let queue = DispatchQueue(label: "VYRO.adb")
+    let browser = AndroidBrowser()
     private var busy = false
     private var checked = false
     private var startedServer = false
     private var last = Date.distantPast
 
-    /// Calls back on the main thread, at most every two seconds, with nil if adb can't be used.
-    func look(_ found: @escaping @MainActor ([AndroidPhone]?) -> Void) {
+    /// Calls back on the main thread, at most every two seconds, with the phones on the cable (nil if
+    /// adb can't be used) and, if there are none, one of `trusted` found on the network.
+    func look(trusted: [TrustedAndroid], avoiding: Set<String>,
+              _ found: @escaping @MainActor ([AndroidPhone]?, NearbyAndroid?) -> Void) {
         guard !busy, Date().timeIntervalSince(last) >= 2 else { return }
         busy = true
-        let first = !checked
+        let first = !checked, browser = browser
         queue.async {
             if first, !AndroidTools.isGenuine(AndroidTools.adb) {
-                Task { @MainActor in self.busy = false; self.last = Date(); found(nil) }
+                Task { @MainActor in self.busy = false; self.last = Date(); found(nil, nil) }
                 return
             }
             // Another app, such as Android Studio, may already run adb's server; leave that one alone.
@@ -156,18 +165,24 @@ final class AndroidFinder {
             let list = AndroidTools.adb(["devices", "-l"])
             let debug = ProcessInfo.processInfo.environment["VYRO_DEBUG"] == "1"
             let phones = AndroidPhone.parse(list.text, emulators: debug)
+            var nearby: NearbyAndroid?
+            if phones.isEmpty, !trusted.isEmpty {
+                nearby = browser.find(trusted, avoiding: avoiding)
+            }
+            let result = nearby
             Task { @MainActor in
                 if first { self.startedServer = ours }
                 self.checked = true
                 self.busy = false
                 self.last = Date()
-                found(phones)
+                found(phones, result)
             }
         }
     }
 
     /// Stops adb's background server if VYRO started it.
     func quit() {
+        browser.stop()
         if startedServer { _ = AndroidTools.adb(["kill-server"], seconds: 2) }
         startedServer = false
         checked = false

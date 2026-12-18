@@ -6,21 +6,26 @@ import Foundation
 nonisolated final class AndroidSound: @unchecked Sendable {
     /// Waiting sound beyond this is skipped: the phone's clock runs a little faster than the Mac's,
     /// or the cable stalled and then caught up.
-    static let most = 48_000 * 4 * 150 / 1000
-    /// Silence added when nothing is waiting, so small delays on the cable aren't heard as clicks.
-    static let cushion = 48_000 * 4 * 40 / 1000
+    private let most: Int
+    /// Silence added when nothing is waiting, so small delays on the way aren't heard as clicks.
+    private let cushion: Int
 
     /// If this much is always waiting, the delay is longer than it needs to be, so a little is skipped.
-    static let enough = 48_000 * 4 * 50 / 1000
+    private let enough: Int
 
     private let lock = NSLock()
     private var queue: AudioQueueRef?
     private var waiting = 0  // Bytes given to macOS and not played yet.
     private var leastWaiting = Int.max, pieces = 0
     private var gaps = 0, skipped = 0, loudest = 0, received = 0
-    private let debug = ProcessInfo.processInfo.environment["VYRO_DEBUG"] == "1"
+    private let debug = ProcessInfo.processInfo.environment["VYRO_DEBUG"] != nil
 
-    init?(muted: Bool) {
+    /// Wi-Fi is less even than a cable, so it gets more time to spare.
+    init?(muted: Bool, wireless: Bool = false) {
+        let millisecond = 48 * 4
+        most = millisecond * (wireless ? 300 : 150)
+        cushion = millisecond * (wireless ? 100 : 40)
+        enough = millisecond * (wireless ? 120 : 50)
         var format = AudioStreamBasicDescription(
             mSampleRate: 48_000, mFormatID: kAudioFormatLinearPCM,
             mFormatFlags: kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked,
@@ -48,18 +53,18 @@ nonisolated final class AndroidSound: @unchecked Sendable {
         guard usable > 0 else { return }
         if debug { note(sound) }
         let now = lock.withLock { waiting }
-        guard now + usable <= Self.most else { skipped += 1; return }
+        guard now + usable <= most else { skipped += 1; return }
         leastWaiting = min(leastWaiting, now)
         pieces += 1
         if pieces == 50 {  // About a second.
-            let spare = leastWaiting > Self.enough
+            let spare = leastWaiting > enough
             leastWaiting = .max
             pieces = 0
             if spare { skipped += 1; return }
         }
         if now == 0 {
             gaps += 1
-            add([UInt8](repeating: 0, count: Self.cushion)[...])
+            add([UInt8](repeating: 0, count: cushion)[...])
         }
         add(sound[..<usable])
     }

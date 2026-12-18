@@ -60,10 +60,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     private let wifi = WirelessVideo()
     private let setup = WiFiSetup()
     private let androidSetup = AndroidSetup()
+    private let androidWiFiSheet = AndroidWiFiSheet()
     private let androidFinder = AndroidFinder()
+    private let androidTrust = AndroidTrust()
     /// The Android phone being shown, if any.
     private var android: AndroidSession?
     private var androidConnection: UUID?
+    private var androidSerial = "", androidName = ""
+    /// Set while the Android phone being shown is on Wi-Fi.
+    private var androidWireless: TrustedAndroid?
+    /// The user switched to the iPhone, so leave Android phones on Wi-Fi alone.
+    private var androidPaused = false
+    /// Phones' network names that just failed, and until when to leave them alone.
+    private var androidAvoid: [String: Date] = [:]
     /// An Android phone is on the cable, ready or not, so don't go looking for an iPhone on Wi-Fi.
     private var androidPresent = false
     /// True while showing the phone over Wi-Fi rather than the cable.
@@ -123,6 +132,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             trust.trust(udid: udid, name: phone["name"] ?? "iPhone", model: phone["model"] ?? "")
             trust.wirelessEnabled = true
             wirelessPaused = false
+        }
+        androidWiFiSheet.browser = androidFinder.browser
+        androidWiFiSheet.known = { [unowned self] in androidTrust.phones }
+        androidWiFiSheet.onReady = { [unowned self] phone in
+            try androidTrust.trust(phone)
+            trust.wirelessEnabled = true
+            androidPaused = false
+            androidAvoid = [:]
         }
         wifi.onSize = { [unowned self] size, rotation in
             phoneView.rotation = rotation
@@ -189,8 +206,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     }
 
     private func refresh() {
-        if android != nil { return }  // Its session says when it ends.
         let devices = discovery?.devices ?? []
+        if android != nil {  // Its session says when it ends, but an iPhone on the cable beats Wi-Fi.
+            guard androidWireless != nil, !devices.isEmpty else { return }
+            stopAndroid()
+        }
         if let id = currentID, devices.contains(where: { $0.uniqueID == id }) { return }
 
         guard let device = devices.first else {
@@ -223,7 +243,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
 
     private func lookForAndroid() {
         guard AndroidTools.installed else { return }
-        androidFinder.look { [unowned self] phones in
+        androidAvoid = androidAvoid.filter { $0.value > Date() }
+        // A working iPhone connection over Wi-Fi isn't interrupted for an Android phone on Wi-Fi.
+        let wanted = trust.wirelessEnabled && !androidPaused && !(wireless && controller.ready)
+        androidFinder.look(trusted: wanted ? androidTrust.phones : [],
+                           avoiding: Set(androidAvoid.keys)) { [unowned self] phones, nearby in
             guard android == nil, currentID == nil else { return }
             guard let phones else {
                 window.subtitle = "Google’s adb was changed. Remove Android support and add it again."
@@ -240,6 +264,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
 
                     Unlock it and tap “Allow” when it asks to allow USB debugging from this Mac.
                     """)
+            } else if let nearby, trust.wirelessEnabled, !androidPaused, !(wireless && controller.ready),
+                      androidTrust.phones.contains(nearby.phone) {
+                start(android: AndroidPhone(serial: nearby.address, state: "device"), claimed: nearby.phone, service: nearby.service)
             } else if was {
                 cableMissing = 0
                 show(waiting)
@@ -247,18 +274,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         }
     }
 
-    private func start(android phone: AndroidPhone) {
+    private func start(android phone: AndroidPhone, claimed: TrustedAndroid? = nil, service: String? = nil) {
         if wireless { stopWireless() }
         videoSize = .zero
         phoneView.rotation = 0
-        window.title = "Android phone"
-        show("Connecting to your Android phone…\n\nKeep it unlocked.")
+        androidSerial = phone.serial
+        androidName = claimed?.name ?? "Android phone"
+        androidWireless = claimed
+        window.title = claimed.map { "\($0.name) · Wi-Fi" } ?? "Android phone"
+        show("Connecting to your Android phone\(claimed == nil ? "" : " over Wi-Fi")…\n\nKeep it unlocked.")
         let connection = UUID()  // Ignores late messages from a connection already replaced.
         androidConnection = connection
-        let session = AndroidSession(serial: phone.serial, renderer: wifi.renderer,
+        let session = AndroidSession(serial: phone.serial, claimed: claimed, renderer: wifi.renderer,
                                      muted: muted) { [unowned self] name in
             guard let android, androidConnection == connection else { return }
-            window.title = name
+            androidName = name
+            window.title = claimed == nil ? name : "\(name) · Wi-Fi"
             controller.inputEnabled = controlOn
             controller.attach(android)
         } onSize: { [unowned self] size in
@@ -267,6 +298,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             guard androidConnection == connection else { return }
             stopAndroid()
             show(problem ?? waiting)
+            if let service, problem != nil { androidAvoid[service] = Date(timeIntervalSinceNow: 30) }
+            if problem != nil { cableMissing = -12 }  // Time to read it before looking for an iPhone on Wi-Fi.
         }
         android = session
         session.start()
@@ -276,6 +309,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         android?.stop()
         android = nil
         androidConnection = nil
+        androidWireless = nil
         androidPresent = false
         cableMissing = 0
         controller.stop()
@@ -494,9 +528,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         let setUp = NSMenuItem(title: "Set Up Wi-Fi…", action: #selector(setUpWiFi), keyEquivalent: "")
         setUp.target = self
         menu.addItem(setUp)
+        if androidWireless != nil || wireless && !androidTrust.phones.isEmpty && AndroidTools.installed {
+            let title = androidWireless != nil ? "Switch to iPhone" : "Switch to Android Phone"
+            let other = NSMenuItem(title: title, action: #selector(switchPhone), keyEquivalent: "")
+            other.target = self
+            menu.addItem(other)
+        }
         menu.addItem(.separator())
         let list = trust.devices
-        menu.addItem(NSMenuItem.sectionHeader(title: list.isEmpty ? "No trusted iPhones yet" : "Trusted for Wi-Fi"))
+        menu.addItem(NSMenuItem.sectionHeader(title: list.isEmpty && androidTrust.phones.isEmpty ? "No trusted phones yet" : "Trusted for Wi-Fi"))
         for device in list {
             let item = NSMenuItem(title: "Forget “\(device.name)”", action: #selector(forgetDevice), keyEquivalent: "")
             item.target = self
@@ -504,7 +544,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             item.toolTip = "Trusted \(device.added.formatted(date: .abbreviated, time: .omitted))"
             menu.addItem(item)
         }
-        if list.count > 1 {
+        for phone in androidTrust.phones {
+            let item = NSMenuItem(title: "Forget “\(phone.name)”", action: #selector(forgetAndroid), keyEquivalent: "")
+            item.target = self
+            item.representedObject = phone.serial
+            item.toolTip = "Trusted \(phone.added.formatted(date: .abbreviated, time: .omitted))"
+            menu.addItem(item)
+        }
+        if list.count + androidTrust.phones.count > 1 {
             let all = NSMenuItem(title: "Forget All", action: #selector(forgetAll), keyEquivalent: "")
             all.target = self
             menu.addItem(all)
@@ -523,13 +570,43 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
 
     @objc private func toggleWireless() {
         trust.wirelessEnabled.toggle()
-        if !trust.wirelessEnabled, wireless {
-            stopWireless()
-            show(waiting)
+        guard !trust.wirelessEnabled, wireless || androidWireless != nil else { return }
+        if wireless { stopWireless() }
+        if androidWireless != nil { stopAndroid() }
+        show(waiting)
+    }
+
+    @objc private func setUpWiFi() {
+        if android != nil, androidWireless == nil {
+            androidWiFiSheet.begin(in: window, serial: androidSerial, name: androidName)
+        } else {
+            setup.begin(in: window, device: currentID)
         }
     }
 
-    @objc private func setUpWiFi() { setup.begin(in: window, device: currentID) }
+    /// Changes between an iPhone and an Android phone that are both on Wi-Fi.
+    @objc private func switchPhone() {
+        if androidWireless != nil {
+            stopAndroid()
+            androidPaused = true
+            show(waiting)
+        } else {
+            stopWireless()
+            androidPaused = false
+            androidAvoid = [:]
+            cableMissing = -8  // Gives the Android phone a head start.
+            show("Looking for your Android phone on Wi-Fi…\n\nKeep it unlocked, with Wireless debugging on.")
+        }
+    }
+
+    @objc private func forgetAndroid(_ sender: NSMenuItem) {
+        guard let serial = sender.representedObject as? String else { return }
+        androidTrust.forget(serial)
+        if androidWireless?.serial == serial {
+            stopAndroid()
+            show(waiting)
+        }
+    }
 
     @objc private func useAndroid() { androidSetup.begin(in: window) }
 
@@ -540,6 +617,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         }
         androidFinder.quit()
         AndroidTools.remove()
+        androidTrust.forgetAll()
         androidPresent = false
     }
 
@@ -551,11 +629,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
 
     @objc private func forgetAll() {
         trust.forgetAll()
-        if wireless { reconnect() }
+        androidTrust.forgetAll()
+        if wireless || androidWireless != nil { reconnect() }
     }
 
     @objc private func reconnect() {
         wirelessPaused = false
+        androidPaused = false
+        androidAvoid = [:]
         currentID = nil
         mirror.stop()
         if wireless { stopWireless() }
