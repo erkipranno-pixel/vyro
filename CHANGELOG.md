@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Android sound adapts to uneven connections, so there are fewer clicks and gaps.
+- First test on a real Android phone (Samsung Galaxy A16 5G, Android 15): screen, control and sound work.
+
 ## 1.1.0-beta.3
 
 - **Android phones over Wi-Fi** (Android 11 or later), set up once with the cable. Encrypted, and VYRO checks each

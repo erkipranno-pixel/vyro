@@ -66,7 +66,7 @@ try? FileManager.default.removeItem(at: store.deletingLastPathComponent())
 if let sound = AndroidSound(muted: true) {
     let packet = [UInt8](repeating: 0, count: 4096)
     for _ in 0..<200 { sound.play(packet) }  // Four seconds of sound at once.
-    expect(sound.delay <= 150, "a burst of sound doesn't build up a delay")
+    expect(sound.delay <= 300, "a burst of sound doesn't build up a delay")
     usleep(700_000)
     expect(sound.delay == 0, "waiting sound is played and released")
     sound.play([1, 2, 3])
